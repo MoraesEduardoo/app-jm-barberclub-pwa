@@ -91,6 +91,7 @@ export default function ExpedientePage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [blockDate, setBlockDate] = useState("");
   const [blockNote, setBlockNote] = useState("");
+  const [blockAllBarbers, setBlockAllBarbers] = useState(false);
 
   const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -237,13 +238,20 @@ export default function ExpedientePage() {
       await createException(activeBarberId, {
         date: blockDate,
         reason: blockNote,
+        applyToAll: blockAllBarbers,
       });
       setBlockDate("");
       setBlockNote("");
+      setBlockAllBarbers(false);
       setSheetOpen(false);
       invalidateCache("schedule:week:");
+      invalidateCache("schedule:exceptions:");
       await loadScheduleForBarber(activeBarberId);
-      toast.success("Data bloqueada com sucesso!");
+      toast.success(
+        blockAllBarbers
+          ? "Data bloqueada para toda a barbearia!"
+          : "Data bloqueada com sucesso!"
+      );
     } catch (err) {
       toast.error(err?.message || "Não foi possível bloquear a data.");
     }
@@ -395,10 +403,25 @@ export default function ExpedientePage() {
             <FormField label="Motivo (opcional)">
               <TextInput
                 value={blockNote}
-                onChange={(e) => setBlockNote(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBlockNote(val);
+                  if (/feriado/i.test(val) && !blockAllBarbers) {
+                    setBlockAllBarbers(true);
+                  }
+                }}
                 placeholder="Ex.: Feriado, viagem, consulta"
               />
             </FormField>
+            <label className="flex items-center gap-2.5 px-3 py-2.5 mb-3 rounded-xl bg-surface border border-zinc-800 text-xs text-zinc-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={blockAllBarbers}
+                onChange={(e) => setBlockAllBarbers(e.target.checked)}
+                className="h-4 w-4 rounded accent-red-600"
+              />
+              <span>Aplicar para toda a barbearia (todos os profissionais)</span>
+            </label>
             <PrimaryButton type="submit">Bloquear data</PrimaryButton>
           </form>
         </BottomSheet>
