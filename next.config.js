@@ -9,9 +9,9 @@ const withPWA = require('@ducanh2912/next-pwa').default({
     disableDevLogs: true,
     runtimeCaching: [
       {
-        // Fotos da galeria e avatares: suporta tanto object quanto render/image otimizados
+        // Fotos da galeria, serviços e avatares no Supabase Storage (/storage/v1/object/public/*)
         // CacheFirst é seguro e deixa a galeria/avatares abrirem instantaneamente offline no PWA.
-        urlPattern: /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/(object|render\/image)\/public\/.*/i,
+        urlPattern: /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/.*/i,
         handler: 'CacheFirst',
         options: {
           cacheName: 'supabase-storage-images',
@@ -33,7 +33,7 @@ const nextConfig = {
       {
         protocol: 'https',
         hostname: '**.supabase.co',
-        pathname: '/storage/v1/**',
+        pathname: '/storage/v1/object/public/**',
       },
     ],
   },

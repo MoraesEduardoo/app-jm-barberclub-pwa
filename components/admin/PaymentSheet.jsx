@@ -6,7 +6,7 @@ import { QrCode, CreditCard, Banknote, ShoppingBag, Tag, HeartHandshake } from "
 import BottomSheet from "./BottomSheet";
 import { FormField, TextInput, PrimaryButton } from "./FormField";
 import { registerPayment } from "@/lib/actions/appointments";
-import { parseAppointmentNotes } from "./AddProductSheet";
+import { parseAppointmentNotes } from "@/lib/appointment-notes";
 import { allocateProportionalDiscount } from "@/lib/commission";
 
 const formatBRL = (v) =>

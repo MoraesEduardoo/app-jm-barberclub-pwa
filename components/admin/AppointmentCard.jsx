@@ -13,7 +13,7 @@ import {
   Handshake,
 } from 'lucide-react';
 import { isPreScheduledAppointment } from '@/lib/pre-scheduled';
-import { parseAppointmentNotes } from './AddProductSheet';
+import { parseAppointmentNotes } from '@/lib/appointment-notes';
 
 /**
  * Converte "HH:MM" em minutos desde 00:00.

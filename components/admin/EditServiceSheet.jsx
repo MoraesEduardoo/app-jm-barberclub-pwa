@@ -16,7 +16,7 @@ import { PrimaryButton } from "./FormField";
 import { listServices } from "@/lib/actions/services";
 import { updateAppointmentService } from "@/lib/actions/appointments";
 import { cacheKeys, getCache, setCache } from "@/lib/admin-cache";
-import { parseAppointmentNotes } from "./AddProductSheet";
+import { parseAppointmentNotes } from "@/lib/appointment-notes";
 import {
   getAppointmentStartTime,
   timeStrToMinutes,

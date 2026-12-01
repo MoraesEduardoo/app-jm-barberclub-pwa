@@ -31,7 +31,7 @@ import {
   formatPhoneBR,
 } from '@/lib/whatsapp';
 import { isPreScheduledAppointment } from '@/lib/pre-scheduled';
-import { parseAppointmentNotes } from './AddProductSheet';
+import { parseAppointmentNotes } from '@/lib/appointment-notes';
 import { removeProductFromAppointment } from '@/lib/actions/appointments';
 import { useBarber } from '@/lib/barber-context';
 import { isChefe } from '@/lib/auth';
