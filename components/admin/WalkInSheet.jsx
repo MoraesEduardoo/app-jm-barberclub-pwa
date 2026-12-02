@@ -897,7 +897,7 @@ export default function WalkInSheet({
             )}
           </div>
 
-          <FormField label="Telemóvel / WhatsApp (salva em Clientes)">
+          <FormField label="Telefone / WhatsApp (salva em Clientes)">
             <div className="relative">
               <Phone
                 size={14}
@@ -1181,10 +1181,10 @@ export default function WalkInSheet({
             : timingMode === "future_date"
             ? manualTime
               ? isRetroactiveDate
-                ? `Registar corte em ${formatShortDDMM(effectiveDate)} às ${manualTime}`
+                ? `Registrar corte em ${formatShortDDMM(effectiveDate)} às ${manualTime}`
                 : `Agendar para ${formatShortDDMM(effectiveDate)} às ${manualTime}`
               : isRetroactiveDate
-              ? "Registar corte retroativo"
+              ? "Registrar corte retroativo"
               : "Agendar atendimento"
             : manualTime && timingMode !== "now"
             ? `Confirmar encaixe às ${manualTime}`

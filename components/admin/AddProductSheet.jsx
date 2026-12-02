@@ -392,7 +392,7 @@ export default function AddProductSheet({
                 <p className="text-xs text-zinc-400">
                   {isConvenienceMode
                     ? 'Catálogo de Conveniência vazio.'
-                    : 'Nenhum produto registado.'}
+                    : 'Nenhum produto registrado.'}
                 </p>
                 {isConvenienceMode && isChief && (
                   <button

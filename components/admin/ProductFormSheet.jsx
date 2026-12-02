@@ -230,8 +230,8 @@ export default function ProductFormSheet({
             ? 'Item de conveniência atualizado!'
             : 'Produto atualizado!'
           : isConv
-          ? 'Item de conveniência guardado!'
-          : 'Produto guardado com sucesso!'
+          ? 'Item de conveniência salvo!'
+          : 'Produto salvo com sucesso!'
       );
       onClose();
     } catch (err) {
@@ -266,8 +266,8 @@ export default function ProductFormSheet({
             ? 'Editar item de conveniência'
             : 'Editar produto'
           : isConvenience
-          ? 'Registar conveniência'
-          : 'Registar produto'
+          ? 'Registrar conveniência'
+          : 'Registrar produto'
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -373,7 +373,7 @@ export default function ProductFormSheet({
                 {compressing ? 'Processando…' : previewUrl ? 'Trocar foto' : 'Enviar foto'}
               </button>
               <p className="text-[10px] text-zinc-500 leading-tight">
-                A foto será guardada automaticamente no Supabase Storage.
+                A foto será salva automaticamente no Supabase Storage.
               </p>
             </div>
           </div>
@@ -502,12 +502,12 @@ export default function ProductFormSheet({
         <div className="flex flex-col gap-2 pt-2">
           <PrimaryButton type="submit" disabled={saving || compressing}>
             {saving
-              ? 'Guardando…'
+              ? 'Salvando…'
               : isEditing
               ? 'Salvar alterações'
               : isConvenience
-              ? 'Guardar item de conveniência'
-              : 'Guardar produto'}
+              ? 'Salvar item de conveniência'
+              : 'Salvar produto'}
           </PrimaryButton>
           {isEditing && (
             <GhostButton type="button" onClick={handleDelete} disabled={saving || compressing}>

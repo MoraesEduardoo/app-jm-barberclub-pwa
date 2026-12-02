@@ -76,7 +76,7 @@ export default function SystemBootstrapCard({ onBootstrapChange }) {
       if (res?.error) {
         toast.error(res.error);
       } else {
-        toast.success("Equipe inicial (Matheus e William) e escalas registadas com sucesso!");
+        toast.success("Equipe inicial (Matheus e William) e escalas registradas com sucesso!");
         invalidateCache("team:");
         invalidateCache("schedule:");
         await refreshTeam({ force: true });

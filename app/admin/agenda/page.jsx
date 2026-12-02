@@ -589,7 +589,7 @@ export default function AgendaPage() {
       load({ silent: true });
     } catch {
       syncAppointmentsState(previousAppointments);
-      toast.error("Sem conexão. Não foi possível registar baixa no Fiado.");
+      toast.error("Sem conexão. Não foi possível registrar baixa no Fiado.");
     } finally {
       setBusyId(null);
     }

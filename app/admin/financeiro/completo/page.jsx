@@ -440,7 +440,7 @@ export default function FinanceiroCompletoPage() {
             {filteredExpenses.length === 0 ? (
               <div className="bg-surface border border-zinc-800/80 rounded-xl p-6 text-center mt-2">
                 <p className="text-zinc-400 text-sm font-medium">
-                  Nenhuma despesa registada em {periodSubtitle}.
+                  Nenhuma despesa registrada em {periodSubtitle}.
                 </p>
                 <p className="text-zinc-600 text-xs mt-1">
                   Toque em &quot;Nova despesa&quot; para lançar um custo operacional neste período.

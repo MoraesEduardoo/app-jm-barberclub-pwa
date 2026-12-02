@@ -179,7 +179,7 @@ export default function ServicosPage() {
       if (res?.error) {
         toast.error(res.error);
       } else {
-        toast.success('Catálogo base do BarberFlows carregado com sucesso!');
+        toast.success('Catálogo base do JM Barberclub carregado com sucesso!');
         invalidateCache(cacheKeys.bootstrapStatus());
         await loadCatalog({ silent: false });
       }
@@ -615,7 +615,7 @@ export default function ServicosPage() {
         <>
           <div className="flex items-center justify-between mb-3">
             <p className="text-zinc-400 text-xs font-medium">
-              {regularProducts.length} produto{regularProducts.length !== 1 ? 's' : ''} registado
+              {regularProducts.length} produto{regularProducts.length !== 1 ? 's' : ''} registrado
               {regularProducts.length !== 1 ? 's' : ''}
             </p>
             <button
@@ -643,10 +643,10 @@ export default function ServicosPage() {
                 <Package size={22} />
               </div>
               <div className="space-y-1 max-w-xs">
-                <h3 className="text-white font-bold text-sm">Nenhum Produto Registado</h3>
+                <h3 className="text-white font-bold text-sm">Nenhum Produto Registrado</h3>
                 <p className="text-zinc-400 text-xs leading-relaxed">
-                  Registe pomadas, óleos para barba, pentes e outros produtos com preço, stock e
-                  foto guardada no Supabase Storage.
+                  Registre pomadas, óleos para barba, pentes e outros produtos com preço, estoque e
+                  foto salva no Supabase Storage.
                 </p>
               </div>
               <button
@@ -658,7 +658,7 @@ export default function ServicosPage() {
                 }}
                 className="flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs font-semibold shadow-lg shadow-blue-900/20 active:scale-95 transition-all"
               >
-                <Plus size={14} /> Registar Primeiro Produto
+                <Plus size={14} /> Registrar Primeiro Produto
               </button>
             </div>
           ) : (

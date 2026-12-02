@@ -18,7 +18,7 @@ module.exports = {
         },
       },
       fontFamily: {
-        sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-jakarta)', 'var(--font-sans)', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         'accent-glow': '0 0 0 1px rgba(220,38,38,0.35), 0 8px 24px -8px rgba(220,38,38,0.45)',

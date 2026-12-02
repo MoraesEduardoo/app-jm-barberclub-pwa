@@ -430,7 +430,7 @@ export default function EditServiceSheet({ open, onClose, appointment, onSaved }
 
             <div>
               <label className="block text-[11px] font-medium text-zinc-400 mb-1">
-                Telemóvel / WhatsApp (Chave)
+                Telefone / WhatsApp (Chave)
               </label>
               <div className="relative">
                 <Phone

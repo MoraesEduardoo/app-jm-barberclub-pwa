@@ -108,7 +108,7 @@ export default function PaymentSheet({ open, onClose, appointment }) {
 
       onClose(response);
     } catch (err) {
-      setError("Ocorreu um erro ao registar o pagamento.");
+      setError("Ocorreu um erro ao registrar o pagamento.");
     } finally {
       setSaving(false);
     }

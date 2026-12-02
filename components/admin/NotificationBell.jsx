@@ -217,7 +217,7 @@ function PushDeviceStatusSection({
           </div>
           <div>
             <h4 className="text-white text-xs font-semibold">
-              Notificações Push no Telemóvel
+              Notificações Push no Celular
             </h4>
             <p className="text-zinc-400 text-[11px] mt-0.5">
               {isSubscribed
@@ -294,7 +294,7 @@ function PushDeviceStatusSection({
             ) : (
               <BellRing size={14} />
             )}
-            <span>Ativar notificações no telemóvel</span>
+            <span>Ativar notificações no celular</span>
           </button>
         )}
       </div>
