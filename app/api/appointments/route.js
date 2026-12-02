@@ -3,8 +3,13 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { notifyNewAppointment } from '@/lib/push';
 import { todayInShop } from '@/lib/dates';
 import { listAppointmentsByDate } from '@/lib/actions/appointments';
+import { checkIpRateLimit, getClientIp } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_SERVICES_PER_APPOINTMENT = 5;
+const MAX_ACTIVE_APPOINTMENTS_PER_PHONE = 3;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -12,6 +17,40 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Cache-Control': 'no-store, max-age=0',
 };
+
+function isValidDateKey(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  if (y < 2024 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function isValidTime(value) {
+  if (typeof value !== 'string' || !/^\d{2}:\d{2}$/.test(value)) return false;
+  const [h, m] = value.split(':').map(Number);
+  return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
+function normalizeBrazilianPhone(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    digits = digits.slice(2);
+  }
+  if (digits.length !== 10 && digits.length !== 11) return null;
+  if (/^(\d)\1+$/.test(digits)) return null;
+  return digits;
+}
+
+function sanitizePublicNotes(rawNotes) {
+  const cleaned = String(rawNotes || '')
+    .replace(/\[(?:PRODUTO|CONVENIENCIA|CONVENIÊNCIA|GORJETA|DESCONTO|COMISSAO|COMISSÃO|PERMUTA|CUSTO)[^\]]*\]/gi, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+  return cleaned || 'Agendamento via WhatsApp Chatbot';
+}
 
 function addMinutesToTimeStr(timeStr, minutesToAdd) {
   const parts = String(timeStr || '09:00:00').split(':').map(Number);
@@ -54,28 +93,57 @@ export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const action = searchParams.get('action') || searchParams.get('mode') || null;
-    const date = searchParams.get('date') || todayInShop();
+    const rawDate = searchParams.get('date') || todayInShop();
+    const date = String(rawDate).slice(0, 10);
     const rawBarberId = searchParams.get('barber_id') || searchParams.get('barberId') || null;
     const serviceId = searchParams.get('service_id') || searchParams.get('serviceId') || null;
 
+    if (!isValidDateKey(date)) {
+      return NextResponse.json(
+        { ok: false, code: 'INVALID_DATE', error: 'Data inválida (esperado YYYY-MM-DD).', data: [], slots: [] },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
     // Modo dedicado de consulta de slots disponíveis em milissegundos (Chatbot / Público)
     if (action === 'available_slots' && rawBarberId) {
+      const clientIp = getClientIp(request.headers);
+      const rl = checkIpRateLimit(`slots:${clientIp}`, {
+        maxAttempts: 60,
+        windowMinutes: 1,
+        blockMinutes: 2,
+      });
+      if (!rl.allowed) {
+        return NextResponse.json(
+          { ok: false, code: 'RATE_LIMITED', error: 'Muitas consultas. Aguarde um instante.', slots: [] },
+          { status: 429, headers: CORS_HEADERS }
+        );
+      }
+
+      if (!UUID_REGEX.test(String(rawBarberId).trim()) || (serviceId && !UUID_REGEX.test(String(serviceId).trim()))) {
+        return NextResponse.json(
+          { ok: false, code: 'INVALID_PARAMETERS', error: 'Identificador de profissional ou serviço inválido.', slots: [] },
+          { status: 400, headers: CORS_HEADERS }
+        );
+      }
+
       const admin = createAdminClient();
       const { data: slotsData, error: slotsErr } = await admin.rpc(
         'chatbot_get_available_slots',
         {
-          p_barber_id: rawBarberId,
-          p_date: String(date).slice(0, 10),
-          p_service_id: serviceId || null,
+          p_barber_id: String(rawBarberId).trim(),
+          p_date: date,
+          p_service_id: serviceId ? String(serviceId).trim() : null,
         }
       );
 
       if (slotsErr) {
+        console.error('[api/appointments GET available_slots] Erro:', slotsErr);
         return NextResponse.json(
           {
             ok: false,
             code: 'SLOTS_QUERY_ERROR',
-            error: slotsErr.message,
+            error: 'Não foi possível consultar os horários disponíveis.',
             slots: [],
           },
           { status: 500, headers: CORS_HEADERS }
@@ -90,9 +158,9 @@ export async function GET(request) {
         {
           ok: true,
           success: true,
-          barber_id: rawBarberId,
-          date: String(date).slice(0, 10),
-          service_id: serviceId,
+          barber_id: String(rawBarberId).trim(),
+          date,
+          service_id: serviceId ? String(serviceId).trim() : null,
           slots,
         },
         { status: 200, headers: CORS_HEADERS }
@@ -106,7 +174,7 @@ export async function GET(request) {
     if (res?.error) {
       return NextResponse.json(
         { ok: false, error: res.error, data: [] },
-        { status: res.error === 'AUTH_EXPIRED' ? 401 : 200, headers: CORS_HEADERS }
+        { status: res.error === 'AUTH_EXPIRED' ? 401 : 400, headers: CORS_HEADERS }
       );
     }
 
@@ -115,9 +183,10 @@ export async function GET(request) {
       { status: 200, headers: CORS_HEADERS }
     );
   } catch (err) {
+    console.error('[api/appointments GET] Erro inesperado:', err);
     return NextResponse.json(
-      { ok: false, error: err?.message || 'Erro ao buscar agendamentos.', data: [] },
-      { status: 200, headers: CORS_HEADERS }
+      { ok: false, error: 'Erro ao buscar agendamentos.', data: [] },
+      { status: 500, headers: CORS_HEADERS }
     );
   }
 }
@@ -217,55 +286,193 @@ async function buildDailyOccupancyReminder(admin, barberId, dateStr) {
 
 export async function POST(request) {
   try {
-    const body = await request.json();
-    const barberId = body?.barber_id || body?.barberId;
-    const serviceId = body?.service_id || body?.serviceId || null;
-    const serviceIdsRaw = body?.service_ids || body?.serviceIds || (serviceId ? [serviceId] : []);
-    const serviceIds = Array.isArray(serviceIdsRaw) ? serviceIdsRaw.filter(Boolean) : [];
-    const clientName = String(body?.client_name || body?.clientName || 'Cliente').trim();
-    const clientPhoneRaw = String(body?.client_phone || body?.clientPhone || '').replace(/\D/g, '');
-    const date = String(body?.date || body?.appointment_date || todayInShop()).slice(0, 10);
-    const timeRaw = String(body?.time || body?.appointment_time || '09:00').slice(0, 5);
-    const formattedTime = `${timeRaw}:00`;
-    const notes = body?.notes || 'Agendamento via WhatsApp Chatbot';
-    const source = body?.source || body?.origin || 'chatbot';
-
-    if (!barberId || serviceIds.length === 0) {
+    const clientIp = getClientIp(request.headers);
+    const ipLimit = checkIpRateLimit(`appt_post:${clientIp}`, {
+      maxAttempts: 10,
+      windowMinutes: 10,
+      blockMinutes: 15,
+    });
+    if (!ipLimit.allowed) {
       return NextResponse.json(
         {
           ok: false,
           success: false,
-          code: 'MISSING_PARAMETERS',
-          error: 'Profissional (barber_id) e serviço (service_id) são obrigatórios.',
-          message: 'Profissional (barber_id) e serviço (service_id) são obrigatórios.',
+          code: 'RATE_LIMITED',
+          error: 'Muitas tentativas de agendamento. Aguarde alguns minutos.',
+          message: 'Muitas tentativas de agendamento. Aguarde alguns minutos.',
+        },
+        { status: 429, headers: CORS_HEADERS }
+      );
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'INVALID_JSON',
+          error: 'Corpo da requisição inválido.',
+          message: 'Corpo da requisição inválido.',
         },
         { status: 400, headers: CORS_HEADERS }
       );
     }
 
-    const admin = createAdminClient();
+    const barberId = String(body?.barber_id || body?.barberId || '').trim();
+    const serviceId = body?.service_id || body?.serviceId || null;
+    const serviceIdsRaw = body?.service_ids || body?.serviceIds || (serviceId ? [serviceId] : []);
+    const serviceIds = Array.isArray(serviceIdsRaw)
+      ? [...new Set(serviceIdsRaw.map((id) => String(id || '').trim()).filter(Boolean))]
+      : [];
+    const clientName = String(body?.client_name || body?.clientName || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const clientPhoneRaw = normalizeBrazilianPhone(body?.client_phone || body?.clientPhone || '');
+    const date = String(body?.date || body?.appointment_date || '').slice(0, 10);
+    const timeRaw = String(body?.time || body?.appointment_time || '').slice(0, 5);
+    const notes = sanitizePublicNotes(body?.notes);
 
-    // Garante que o cliente seja salvo na tabela public.clients usando o telefone como chave primária
-    if (clientPhoneRaw.length >= 8 && clientPhoneRaw !== '00000000000') {
-      try {
-        await admin
-          .from('clients')
-          .upsert(
-            {
-              name: clientName || 'Cliente',
-              phone: clientPhoneRaw,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'phone' }
-          );
-      } catch {}
+    if (!UUID_REGEX.test(barberId) || serviceIds.length === 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'MISSING_PARAMETERS',
+          error: 'Profissional (barber_id) e serviço (service_id) válidos são obrigatórios.',
+          message: 'Profissional (barber_id) e serviço (service_id) válidos são obrigatórios.',
+        },
+        { status: 400, headers: CORS_HEADERS }
+      );
     }
 
-    // 1. Consulta paralela leve de services e barber_services (Index-Only Scan)
-    const [svcRes, bsRes] = await Promise.all([
+    if (serviceIds.length > MAX_SERVICES_PER_APPOINTMENT || serviceIds.some((id) => !UUID_REGEX.test(id))) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'INVALID_SERVICES',
+          error: `Selecione entre 1 e ${MAX_SERVICES_PER_APPOINTMENT} serviços válidos.`,
+          message: `Selecione entre 1 e ${MAX_SERVICES_PER_APPOINTMENT} serviços válidos.`,
+        },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    if (!isValidDateKey(date) || !isValidTime(timeRaw)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'INVALID_DATETIME',
+          error: 'Data ou horário informado em formato inválido.',
+          message: 'Data ou horário informado em formato inválido.',
+        },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    if (date < todayInShop()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'PAST_DATE',
+          error: 'Não é possível agendar em datas passadas.',
+          message: 'Não é possível agendar em datas passadas.',
+        },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    if (!clientPhoneRaw) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'INVALID_PHONE',
+          error: 'Informe um WhatsApp válido com DDD (10 ou 11 dígitos).',
+          message: 'Informe um WhatsApp válido com DDD (10 ou 11 dígitos).',
+        },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    const phoneLimit = checkIpRateLimit(`appt_phone:${clientPhoneRaw}`, {
+      maxAttempts: 5,
+      windowMinutes: 30,
+      blockMinutes: 30,
+    });
+    if (!phoneLimit.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'RATE_LIMITED_PHONE',
+          error: 'Muitas tentativas para este telefone. Tente novamente em alguns minutos.',
+          message: 'Muitas tentativas para este telefone. Tente novamente em alguns minutos.',
+        },
+        { status: 429, headers: CORS_HEADERS }
+      );
+    }
+
+    const safeClientName = clientName.length >= 2 ? clientName : 'Cliente';
+    const formattedTime = `${timeRaw}:00`;
+    const admin = createAdminClient();
+
+    // Limite de agendamentos futuros ativos por telefone (anti-spam/DoS de agenda)
+    const { count: activeCount } = await admin
+      .from('appointments')
+      .select('id', { count: 'exact', head: true })
+      .or(`clean_phone.eq.${clientPhoneRaw},client_phone.eq.${clientPhoneRaw}`)
+      .gte('appointment_date', todayInShop())
+      .not('status', 'in', '("cancelado","cancelled","concluido","concluído","completed")');
+
+    if ((activeCount || 0) >= MAX_ACTIVE_APPOINTMENTS_PER_PHONE) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'MAX_ACTIVE_APPOINTMENTS',
+          error: `Você já possui ${MAX_ACTIVE_APPOINTMENTS_PER_PHONE} agendamentos ativos. Cancele um horário antes de agendar outro.`,
+          message: `Você já possui ${MAX_ACTIVE_APPOINTMENTS_PER_PHONE} agendamentos ativos.`,
+        },
+        { status: 429, headers: CORS_HEADERS }
+      );
+    }
+
+    // Garante cadastro do cliente em public.clients SEM sobrescrever nome de cliente já existente
+    try {
+      const { data: existingClient } = await admin
+        .from('clients')
+        .select('id')
+        .or(`clean_phone.eq.${clientPhoneRaw},phone.eq.${clientPhoneRaw}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (!existingClient?.id) {
+        await admin.from('clients').insert({
+          name: safeClientName,
+          phone: clientPhoneRaw,
+          clean_phone: clientPhoneRaw,
+          updated_at: new Date().toISOString(),
+        });
+      }
+    } catch {}
+
+    // 1. Consulta paralela de barber, services e barber_services
+    const [barberRes, svcRes, bsRes] = await Promise.all([
+      admin
+        .from('barbers')
+        .select('id, active')
+        .eq('id', barberId)
+        .maybeSingle(),
       admin
         .from('services')
-        .select('id, name, price, duration_minutes, default_duration_minutes')
+        .select('id, name, price, duration_minutes, default_duration_minutes, active, is_active')
         .in('id', serviceIds),
       admin
         .from('barber_services')
@@ -274,19 +481,56 @@ export async function POST(request) {
         .in('service_id', serviceIds),
     ]);
 
+    if (!barberRes.data || barberRes.data.active === false) {
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'BARBER_UNAVAILABLE',
+          error: 'Profissional indisponível para agendamento.',
+          message: 'Profissional indisponível para agendamento.',
+        },
+        { status: 422, headers: CORS_HEADERS }
+      );
+    }
+
     const svcById = new Map((svcRes.data || []).map((s) => [String(s.id), s]));
     const bsByServiceId = new Map((bsRes.data || []).map((b) => [String(b.service_id), b]));
 
     let totalDuration = 0;
     let totalPrice = 0;
-    const resolvedItems = [];
 
     for (const sid of serviceIds) {
       const svc = svcById.get(String(sid));
-      const bs = bsByServiceId.get(String(sid));
+      if (!svc || svc.active === false || svc.is_active === false) {
+        return NextResponse.json(
+          {
+            ok: false,
+            success: false,
+            code: 'SERVICE_UNAVAILABLE',
+            error: 'Um ou mais serviços selecionados não estão disponíveis.',
+            message: 'Um ou mais serviços selecionados não estão disponíveis.',
+          },
+          { status: 422, headers: CORS_HEADERS }
+        );
+      }
 
-      const defaultDur = Number(svc?.duration_minutes ?? svc?.default_duration_minutes ?? 30);
-      const rawPrice = Number(svc?.price || 0);
+      const bs = bsByServiceId.get(String(sid));
+      if (bs && bs.is_active === false) {
+        return NextResponse.json(
+          {
+            ok: false,
+            success: false,
+            code: 'SERVICE_NOT_OFFERED_BY_BARBER',
+            error: 'Este profissional não realiza um dos serviços selecionados.',
+            message: 'Este profissional não realiza um dos serviços selecionados.',
+          },
+          { status: 422, headers: CORS_HEADERS }
+        );
+      }
+
+      const defaultDur = Number(svc.duration_minutes ?? svc.default_duration_minutes ?? 30);
+      const rawPrice = Number(svc.price || 0);
       const defaultPrice = rawPrice >= 1000 ? rawPrice / 100 : rawPrice;
 
       const rawCustomDur = bs ? bs.custom_duration ?? bs.custom_duration_minutes ?? null : null;
@@ -306,162 +550,80 @@ export async function POST(request) {
 
       totalDuration += effectiveDuration;
       totalPrice = Number((totalPrice + effectivePrice).toFixed(2));
-
-      resolvedItems.push({
-        service_id: sid,
-        name: svc?.name || 'Serviço',
-        duration_minutes: effectiveDuration,
-        price: effectivePrice,
-      });
     }
 
-    // 2. Executa a RPC transacional atômica `chatbot_create_appointment`
-    if (clientPhoneRaw.length >= 8) {
-      const { data: rpcRes, error: rpcErr } = await admin.rpc('chatbot_create_appointment', {
-        p_client_name: clientName,
-        p_client_phone: clientPhoneRaw,
-        p_barber_id: barberId,
-        p_service_id: serviceIds[0],
-        p_service_ids: serviceIds,
-        p_date: date,
-        p_time: formattedTime,
-        p_duration_minutes: totalDuration,
-        p_buffer_minutes: 0,
-        p_notes: notes,
-      });
+    // 2. Executa exclusivamente a RPC transacional atômica `chatbot_create_appointment`
+    // (sem fallback de insert direto que burlaria bloqueios, expediente e locks de concorrência)
+    const { data: rpcRes, error: rpcErr } = await admin.rpc('chatbot_create_appointment', {
+      p_client_name: safeClientName,
+      p_client_phone: clientPhoneRaw,
+      p_barber_id: barberId,
+      p_service_id: serviceIds[0],
+      p_service_ids: serviceIds,
+      p_date: date,
+      p_time: formattedTime,
+      p_duration_minutes: totalDuration,
+      p_buffer_minutes: 0,
+      p_notes: notes,
+    });
 
-      // 2.1. Tratamento imediato de conflito de concorrência (SQLSTATE 23505 / SLOT_ALREADY_BOOKED)
-      if (isSlotConflict(rpcErr) || (rpcRes && rpcRes.success === false && isSlotConflict(rpcRes))) {
-        const conflictMsg =
-          rpcRes?.message ||
-          rpcRes?.error ||
-          'Este horário acabou de ser reservado por outro cliente. Por favor, escolha outro horário disponível.';
-        return NextResponse.json(
-          {
-            ok: false,
-            success: false,
-            code: 'SLOT_ALREADY_BOOKED',
-            sqlstate: '23505',
-            error: conflictMsg,
-            message: conflictMsg,
-          },
-          { status: 409, headers: CORS_HEADERS }
-        );
-      }
-
-      // 2.2. Tratamento de outras rejeições de regra de negócio da RPC (ex: BARBER_ON_LEAVE, BARBER_INACTIVE, INVALID_PHONE)
-      if (rpcRes && rpcRes.success === false) {
-        const businessCode = rpcRes.code || 'BOOKING_REJECTED';
-        const businessMsg =
-          rpcRes.message || rpcRes.error || 'Não foi possível confirmar este horário.';
-        return NextResponse.json(
-          {
-            ok: false,
-            success: false,
-            code: businessCode,
-            error: businessMsg,
-            message: businessMsg,
-          },
-          { status: 422, headers: CORS_HEADERS }
-        );
-      }
-
-      // 2.3. Sucesso atômico via RPC + Lembrete Automático de Lotação do Dia
-      if (!rpcErr && rpcRes?.success) {
-        const createdIds = Array.isArray(rpcRes.appointment_ids)
-          ? rpcRes.appointment_ids
-          : rpcRes.appointment_id
-          ? [rpcRes.appointment_id]
-          : [];
-
-        const [occupancyInfo] = await Promise.all([
-          buildDailyOccupancyReminder(admin, barberId, date),
-          createdIds[0] ? notifyNewAppointment(createdIds[0]).catch(() => {}) : Promise.resolve(),
-        ]);
-
-        return NextResponse.json(
-          {
-            ok: true,
-            success: true,
-            code: 'APPOINTMENT_CREATED',
-            appointment_id: createdIds[0],
-            appointment_ids: createdIds,
-            barber_id: barberId,
-            date,
-            start_time: timeRaw,
-            end_time:
-              rpcRes.end_time || addMinutesToTimeStr(formattedTime, totalDuration).slice(0, 5),
-            total_duration: rpcRes.total_duration || totalDuration,
-            total_price: rpcRes.total_price ?? totalPrice,
-            ...occupancyInfo,
-            message: `Agendamento confirmado com sucesso!\n\n${occupancyInfo.occupancy_reminder}`,
-          },
-          { status: 200, headers: CORS_HEADERS }
-        );
-      }
-    }
-
-    // 3. Fallback direto de inserção em public.appointments
-    const primaryItem = resolvedItems[0];
-    const endTime = addMinutesToTimeStr(formattedTime, totalDuration);
-
-    const { data: created, error: insErr } = await admin
-      .from('appointments')
-      .insert({
-        barber_id: barberId,
-        service_id: primaryItem.service_id,
-        service: resolvedItems.map((i) => i.name).join(' + '),
-        client_name: clientName,
-        client_phone: clientPhoneRaw || '00000000000',
-        clean_phone: clientPhoneRaw || '00000000000',
-        appointment_date: date,
-        appointment_time: formattedTime,
-        end_time: endTime,
-        duration_minutes: totalDuration,
-        buffer_minutes: 0,
-        status: 'confirmado',
-        payment_status: 'pendente',
-        price: totalPrice,
-        total_price: totalPrice,
-        notes,
-        source,
-        origin: source,
-      })
-      .select('id')
-      .single();
-
-    if (insErr) {
-      if (isSlotConflict(insErr)) {
-        const conflictMsg =
-          'Este horário acabou de ser reservado simultaneamente por outro cliente. Por favor, escolha outro horário disponível.';
-        return NextResponse.json(
-          {
-            ok: false,
-            success: false,
-            code: 'SLOT_ALREADY_BOOKED',
-            sqlstate: '23505',
-            error: conflictMsg,
-            message: conflictMsg,
-          },
-          { status: 409, headers: CORS_HEADERS }
-        );
-      }
-
+    if (isSlotConflict(rpcErr) || (rpcRes && rpcRes.success === false && isSlotConflict(rpcRes))) {
+      const conflictMsg =
+        rpcRes?.message ||
+        rpcRes?.error ||
+        'Este horário acabou de ser reservado por outro cliente. Por favor, escolha outro horário disponível.';
       return NextResponse.json(
         {
           ok: false,
           success: false,
-          code: insErr.code || 'INSERT_ERROR',
-          error: insErr.message,
-          message: insErr.message,
+          code: 'SLOT_ALREADY_BOOKED',
+          sqlstate: '23505',
+          error: conflictMsg,
+          message: conflictMsg,
         },
-        { status: 500, headers: CORS_HEADERS }
+        { status: 409, headers: CORS_HEADERS }
       );
     }
 
+    if (rpcRes && rpcRes.success === false) {
+      const businessCode = rpcRes.code || 'BOOKING_REJECTED';
+      const businessMsg =
+        rpcRes.message || rpcRes.error || 'Não foi possível confirmar este horário.';
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: businessCode,
+          error: businessMsg,
+          message: businessMsg,
+        },
+        { status: 422, headers: CORS_HEADERS }
+      );
+    }
+
+    if (rpcErr || !rpcRes?.success) {
+      console.error('[api/appointments POST] Falha na RPC chatbot_create_appointment:', rpcErr);
+      return NextResponse.json(
+        {
+          ok: false,
+          success: false,
+          code: 'BOOKING_UNAVAILABLE',
+          error: 'Não foi possível confirmar o agendamento agora. Tente novamente em instantes.',
+          message: 'Não foi possível confirmar o agendamento agora. Tente novamente em instantes.',
+        },
+        { status: 503, headers: CORS_HEADERS }
+      );
+    }
+
+    const createdIds = Array.isArray(rpcRes.appointment_ids)
+      ? rpcRes.appointment_ids
+      : rpcRes.appointment_id
+      ? [rpcRes.appointment_id]
+      : [];
+
     const [occupancyInfo] = await Promise.all([
       buildDailyOccupancyReminder(admin, barberId, date),
-      notifyNewAppointment(created.id).catch(() => {}),
+      createdIds[0] ? notifyNewAppointment(createdIds[0]).catch(() => {}) : Promise.resolve(),
     ]);
 
     return NextResponse.json(
@@ -469,13 +631,15 @@ export async function POST(request) {
         ok: true,
         success: true,
         code: 'APPOINTMENT_CREATED',
-        appointment_id: created.id,
+        appointment_id: createdIds[0],
+        appointment_ids: createdIds,
         barber_id: barberId,
         date,
         start_time: timeRaw,
-        end_time: endTime.slice(0, 5),
-        total_duration: totalDuration,
-        total_price: totalPrice,
+        end_time:
+          rpcRes.end_time || addMinutesToTimeStr(formattedTime, totalDuration).slice(0, 5),
+        total_duration: rpcRes.total_duration || totalDuration,
+        total_price: rpcRes.total_price ?? totalPrice,
         ...occupancyInfo,
         message: `Agendamento confirmado com sucesso!\n\n${occupancyInfo.occupancy_reminder}`,
       },
@@ -498,13 +662,14 @@ export async function POST(request) {
       );
     }
 
+    console.error('[api/appointments POST] Erro inesperado:', err);
     return NextResponse.json(
       {
         ok: false,
         success: false,
         code: 'INTERNAL_ERROR',
-        error: err.message || 'Erro ao criar agendamento.',
-        message: err.message || 'Erro ao criar agendamento.',
+        error: 'Erro interno ao criar agendamento.',
+        message: 'Erro interno ao criar agendamento.',
       },
       { status: 500, headers: CORS_HEADERS }
     );

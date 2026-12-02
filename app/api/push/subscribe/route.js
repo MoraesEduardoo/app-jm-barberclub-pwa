@@ -1,26 +1,20 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { requireBarber } from '@/lib/auth-server';
 
 export const runtime = 'nodejs';
 
-function serverConfigurationError() {
-  return NextResponse.json(
-    { error: 'SUPABASE_SERVICE_ROLE_KEY não está configurada no servidor.' },
-    { status: 503 }
-  );
-}
-
-// Cria um client com privilégios de Administrador (Service Role)
-function getServiceSupabase() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!supabaseUrl || !serviceRoleKey) return null;
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
+function isValidPushEndpoint(endpoint) {
+  if (typeof endpoint !== 'string') return false;
+  const trimmed = endpoint.trim();
+  return trimmed.startsWith('https://') && trimmed.length >= 20 && trimmed.length <= 2048;
 }
 
 export async function POST(request) {
+  const ctx = await requireBarber();
+  if (ctx.error) {
+    return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
+  }
+
   let payload;
   try {
     payload = await request.json();
@@ -31,7 +25,7 @@ export async function POST(request) {
     );
   }
 
-  const { subscription, barberId } = payload || {};
+  const { subscription } = payload || {};
 
   if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
     return NextResponse.json(
@@ -40,22 +34,30 @@ export async function POST(request) {
     );
   }
 
-  if (!barberId) {
-    return NextResponse.json({ error: 'O campo "barberId" é obrigatório.' }, { status: 400 });
+  if (!isValidPushEndpoint(subscription.endpoint)) {
+    return NextResponse.json(
+      { error: 'Endpoint de inscrição push inválido.' },
+      { status: 400 }
+    );
   }
 
-  const supabase = getServiceSupabase();
-  if (!supabase) return serverConfigurationError();
+  // Vincula estritamente ao barbeiro da sessão autenticada (ignora barberId arbitrário do corpo)
+  const barberId = ctx.barber.id;
+  const supabase = ctx.supabase;
+  const userAgent = (request.headers.get('user-agent') || '').slice(0, 300) || null;
 
-  const userAgent = request.headers.get('user-agent') || null;
-
-  // Tentativa inicial com todos os campos (incluindo subscription JSONB e user_agent)
   const fullRow = {
     barber_id: barberId,
-    subscription: subscription,
-    endpoint: subscription.endpoint,
-    p256dh: subscription.keys.p256dh,
-    auth: subscription.keys.auth,
+    subscription: {
+      endpoint: subscription.endpoint.trim(),
+      keys: {
+        p256dh: String(subscription.keys.p256dh),
+        auth: String(subscription.keys.auth),
+      },
+    },
+    endpoint: subscription.endpoint.trim(),
+    p256dh: String(subscription.keys.p256dh),
+    auth: String(subscription.keys.auth),
     user_agent: userAgent,
   };
 
@@ -65,15 +67,13 @@ export async function POST(request) {
     .select('id, barber_id')
     .single();
 
-  // Se o schema do banco não tiver a coluna 'subscription' ou 'user_agent',
-  // realiza um fallback transparente com apenas as colunas estritas da migração SQL
   if (error && error.message && (error.message.includes('column') || error.message.includes('does not exist'))) {
     console.warn('[PUSH SUBSCRIBE] Retentando com colunas padrão do schema:', error.message);
     const minimalRow = {
       barber_id: barberId,
-      endpoint: subscription.endpoint,
-      p256dh: subscription.keys.p256dh,
-      auth: subscription.keys.auth,
+      endpoint: subscription.endpoint.trim(),
+      p256dh: String(subscription.keys.p256dh),
+      auth: String(subscription.keys.auth),
     };
 
     const retryResult = await supabase
@@ -89,7 +89,7 @@ export async function POST(request) {
   if (error) {
     console.error('[PUSH SUBSCRIBE ERROR]:', error);
     return NextResponse.json(
-      { error: `Não foi possível salvar a inscrição no banco de dados: ${error.message}` },
+      { error: 'Não foi possível salvar a inscrição de notificações.' },
       { status: 500 }
     );
   }
@@ -98,6 +98,11 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
+  const ctx = await requireBarber();
+  if (ctx.error) {
+    return NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 });
+  }
+
   let payload;
   try {
     payload = await request.json();
@@ -108,27 +113,27 @@ export async function DELETE(request) {
     );
   }
 
-  const { endpoint, barberId } = payload || {};
+  const { endpoint } = payload || {};
 
-  if (!endpoint || !barberId) {
+  if (!isValidPushEndpoint(endpoint)) {
     return NextResponse.json(
-      { error: 'Os campos "endpoint" e "barberId" são obrigatórios.' },
+      { error: 'O campo "endpoint" é obrigatório e deve ser uma URL HTTPS válida.' },
       { status: 400 }
     );
   }
 
-  const supabase = getServiceSupabase();
-  if (!supabase) return serverConfigurationError();
-
-  const { error } = await supabase
+  // Remove estritamente inscrições pertencentes ao barbeiro autenticado
+  const barberId = ctx.barber.id;
+  const { error } = await ctx.supabase
     .from('push_subscriptions')
     .delete()
-    .eq('endpoint', endpoint)
+    .eq('endpoint', endpoint.trim())
     .eq('barber_id', barberId);
 
   if (error) {
+    console.error('[PUSH UNSUBSCRIBE ERROR]:', error);
     return NextResponse.json(
-      { error: `Não foi possível remover a inscrição: ${error.message}` },
+      { error: 'Não foi possível remover a inscrição de notificações.' },
       { status: 500 }
     );
   }

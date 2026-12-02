@@ -7,21 +7,77 @@
 // 2. Liberação Instantânea da Vaga no motor de horários
 // 3. Disparo de Notificação ao Barbeiro e Chefe (Web Push, Realtime e WhatsApp)
 
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { executeAppointmentCancellation } from '@/lib/cancellation';
-import { checkIpRateLimit, getClientIp } from '@/lib/security';
+import { requireBarber } from '@/lib/auth-server';
+import { hasPermission, PERMISSION_KEYS } from '@/lib/auth';
+import { checkIpRateLimit, getClientIp, logSecurityEvent } from '@/lib/security';
 
 export const runtime = 'nodejs';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function timingSafeCompare(provided, expected) {
+  if (!provided || !expected) return false;
+  const bufA = Buffer.from(String(provided), 'utf8');
+  const bufB = Buffer.from(String(expected), 'utf8');
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hasValidWebhookSecret(request) {
+  const expectedSecret = (process.env.PUSH_WEBHOOK_SECRET || '').trim();
+  if (!expectedSecret) return false;
+
+  const headerSecret = (
+    request.headers.get('x-push-secret') ||
+    request.headers.get('x-api-key') ||
+    ''
+  ).trim();
+  const authHeader = request.headers.get('authorization') || '';
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const provided = headerSecret || (bearerMatch ? bearerMatch[1].trim() : '');
+
+  return timingSafeCompare(provided, expectedSecret);
+}
+
 export async function POST(request) {
-  // Limitação de taxa por IP para evitar abusos na rota pública de cancelamento
-  const clientIp = getClientIp(request);
-  const rateLimit = checkIpRateLimit(clientIp, { maxAttempts: 15, windowSeconds: 60 });
+  // Limitação de taxa por IP corrigida (passa request.headers e windowMinutes)
+  const clientIp = getClientIp(request.headers);
+  const rateLimit = checkIpRateLimit(`cancel:${clientIp}`, {
+    maxAttempts: 15,
+    windowMinutes: 1,
+    blockMinutes: 5,
+  });
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { error: 'Muitas tentativas de cancelamento. Aguarde um minuto.' },
       { status: 429 }
     );
+  }
+
+  // Autenticação fail-closed: exige segredo webhook válido OU sessão autenticada de barbeiro
+  const isWebhookAuthorized = hasValidWebhookSecret(request);
+  let barberCtx = null;
+
+  if (!isWebhookAuthorized) {
+    barberCtx = await requireBarber();
+    if (barberCtx.error) {
+      await logSecurityEvent({
+        action: 'API_CANCEL_UNAUTHORIZED',
+        ip: clientIp,
+        success: false,
+        details: { reason: barberCtx.error },
+      });
+      return NextResponse.json(
+        {
+          error: 'Não autorizado. Credenciais de integração ou sessão válida são obrigatórias.',
+          code: 'UNAUTHORIZED',
+        },
+        { status: 401 }
+      );
+    }
   }
 
   let body;
@@ -35,11 +91,12 @@ export async function POST(request) {
   }
 
   const appointmentId = body?.appointmentId || body?.appointment_id || body?.id;
-  const reason = body?.reason || body?.cancellation_reason || body?.motivo || null;
-  const clientPhone = body?.clientPhone || body?.client_phone || null;
-  const cancelledBy = body?.cancelledBy || 'cliente_chatbot';
+  const rawReason = body?.reason || body?.cancellation_reason || body?.motivo || null;
+  const reason = rawReason ? String(rawReason).trim().slice(0, 240) : null;
+  const cancelledBy = isWebhookAuthorized
+    ? String(body?.cancelledBy || 'cliente_chatbot').slice(0, 64)
+    : `barbeiro:${barberCtx.barber.name || barberCtx.barber.id}`;
 
-  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!appointmentId || typeof appointmentId !== 'string' || !UUID_REGEX.test(appointmentId.trim())) {
     return NextResponse.json(
       {
@@ -52,12 +109,32 @@ export async function POST(request) {
 
   const cleanAppointmentId = appointmentId.trim();
 
-  // Opcional: Autenticação via segredo webhook se fornecido pelo bot
-  const secretHeader = request.headers.get('x-push-secret') || request.headers.get('x-api-key');
-  const expectedSecret = process.env.PUSH_WEBHOOK_SECRET;
+  // Se for chamada de barbeiro autenticado sem permissão global, garante que o agendamento pertence a ele
+  if (!isWebhookAuthorized && barberCtx?.barber) {
+    const canViewAll = hasPermission(barberCtx.barber, PERMISSION_KEYS.VIEW_ALL_APPOINTMENTS);
+    if (!canViewAll) {
+      const { data: apptRow } = await barberCtx.supabase
+        .from('appointments')
+        .select('id, barber_id')
+        .eq('id', cleanAppointmentId)
+        .maybeSingle();
 
-  // Se o webhook secret estiver configurado e fornecido, aceita como chamada autenticada de bot.
-  // Caso não tenha header, ainda permite se o bot enviar clientPhone para correspondência, ou cancelamento direto.
+      if (apptRow && String(apptRow.barber_id) !== String(barberCtx.barber.id)) {
+        await logSecurityEvent({
+          action: 'API_CANCEL_FORBIDDEN_IDOR',
+          barberId: barberCtx.barber.id,
+          ip: clientIp,
+          success: false,
+          details: { appointmentId: cleanAppointmentId, targetBarberId: apptRow.barber_id },
+        });
+        return NextResponse.json(
+          { error: 'Sem permissão para cancelar agendamento de outro profissional.', code: 'FORBIDDEN' },
+          { status: 403 }
+        );
+      }
+    }
+  }
+
   try {
     const result = await executeAppointmentCancellation({
       appointmentId: cleanAppointmentId,
@@ -87,17 +164,15 @@ export async function POST(request) {
         );
       }
 
-      // Falha de atualização ou de banco de dados
       return NextResponse.json(
         {
-          error: result.error,
+          error: 'Não foi possível concluir o cancelamento do agendamento.',
           code: result.code || 'CANCELLATION_FAILED',
         },
         { status: 500 }
       );
     }
 
-    // Se o agendamento já estava cancelado (conflito de estado / idempotência)
     if (result.alreadyCancelled) {
       return NextResponse.json(
         {
