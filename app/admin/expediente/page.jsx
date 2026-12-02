@@ -279,8 +279,8 @@ export default function ExpedientePage() {
 
   return (
     <div
-      className={`px-4 pt-4 pb-10 ${
-        hasChanges ? "mb-[calc(env(safe-area-inset-bottom,0px)+88px)]" : ""
+      className={`px-4 pt-4 pb-16 ${
+        hasChanges ? "mb-[calc(env(safe-area-inset-bottom,0px)+148px)]" : ""
       }`}
     >
       {canManageSchedule && team.length > 0 && (
@@ -331,22 +331,22 @@ export default function ExpedientePage() {
       </div>
 
       <div className="flex items-center justify-between mt-6 mb-2 px-1">
-        <h3 className="text-zinc-500 text-xs font-medium uppercase tracking-wide">
+        <h3 className="text-zinc-400 text-xs font-medium uppercase tracking-wide">
           Bloqueios e folgas
         </h3>
         {canManageSchedule && (
           <button
             type="button"
             onClick={() => setSheetOpen(true)}
-            className="flex items-center gap-1 text-accent-light text-xs font-semibold"
+            className="min-h-[44px] px-2.5 -mr-1.5 flex items-center gap-1.5 rounded-xl text-accent-light hover:bg-accent/10 active:scale-95 text-xs font-semibold transition-all touch-manipulation"
           >
-            <Plus size={14} /> Bloquear data
+            <Plus size={15} /> Bloquear data
           </button>
         )}
       </div>
 
       {exceptions.length === 0 ? (
-        <p className="text-zinc-600 text-sm text-center py-6">
+        <p className="text-zinc-500 text-sm text-center py-6">
           Nenhuma data bloqueada nos próximos dias.
         </p>
       ) : (
@@ -354,7 +354,7 @@ export default function ExpedientePage() {
           {exceptions.map((exc) => (
             <div
               key={exc.id}
-              className="flex items-center gap-3 bg-surface border border-zinc-800 rounded-xl px-4 py-3"
+              className="flex items-center gap-3 bg-surface border border-zinc-800 rounded-xl pl-4 pr-2 py-2.5"
             >
               <CalendarOff size={16} className="text-accent-light shrink-0" />
               <div className="flex-1 min-w-0">
@@ -367,17 +367,18 @@ export default function ExpedientePage() {
                   })}
                 </p>
                 {exc.reason && (
-                  <p className="text-zinc-500 text-xs truncate">{exc.reason}</p>
+                  <p className="text-zinc-400 text-xs truncate">{exc.reason}</p>
                 )}
               </div>
               {canManageSchedule && (
                 <button
                   type="button"
                   onClick={() => handleRemoveBlock(exc.id)}
-                  className="text-zinc-600 active:text-accent-light"
+                  className="h-11 w-11 shrink-0 rounded-xl flex items-center justify-center text-zinc-400 hover:text-accent-light hover:bg-red-950/30 active:scale-95 active:text-accent-light transition-all touch-manipulation"
                   aria-label="Remover bloqueio"
+                  title="Remover bloqueio"
                 >
-                  <Trash2 size={16} />
+                  <Trash2 size={17} />
                 </button>
               )}
             </div>
@@ -428,20 +429,22 @@ export default function ExpedientePage() {
       )}
 
       {canManageSchedule && hasChanges && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+64px)] left-0 right-0 p-4 z-40 animate-in slide-in-from-bottom-5 pointer-events-none">
-          <button
-            type="button"
-            onClick={handleSaveChanges}
-            disabled={isSaving}
-            className="pointer-events-auto w-full flex items-center justify-center gap-2 h-14 rounded-full bg-accent text-white font-semibold shadow-lg shadow-accent/25 active:scale-[0.98] active:bg-accent-dark transition-all touch-manipulation select-none disabled:opacity-70"
-          >
-            {isSaving ? (
-              <Loader2 size={20} className="animate-spin" />
-            ) : (
-              <Save size={20} />
-            )}
-            {isSaving ? "Salvando alterações..." : "Salvar mudanças"}
-          </button>
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+100px)] left-0 right-0 px-4 z-30 pointer-events-none">
+          <div className="mx-auto max-w-md">
+            <button
+              type="button"
+              onClick={handleSaveChanges}
+              disabled={isSaving}
+              className="pointer-events-auto w-full flex items-center justify-center gap-2 h-14 rounded-full bg-accent text-white font-semibold shadow-xl shadow-accent/30 ring-2 ring-black/80 active:scale-[0.98] active:bg-accent-dark transition-all touch-manipulation select-none disabled:opacity-70"
+            >
+              {isSaving ? (
+                <Loader2 size={20} className="animate-spin" />
+              ) : (
+                <Save size={20} />
+              )}
+              {isSaving ? "Salvando alterações..." : "Salvar mudanças"}
+            </button>
+          </div>
         </div>
       )}
     </div>

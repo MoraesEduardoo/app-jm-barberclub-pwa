@@ -22,6 +22,7 @@ import {
   Check,
   ArrowUpDown,
   Handshake,
+  AlertTriangle,
 } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import { toast } from '@/lib/toast';
@@ -118,9 +119,11 @@ export default function AppointmentActionSheet({
 
   const [removingKey, setRemovingKey] = useState(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
+  const [confirmingAction, setConfirmingAction] = useState(null); // null | 'fiado' | 'cancel'
   const copyTimerRef = useRef(null);
 
   useEffect(() => {
+    setConfirmingAction(null);
     if (!open) {
       setCopiedPhone(false);
       if (copyTimerRef.current) {
@@ -586,17 +589,52 @@ export default function AppointmentActionSheet({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => {
-                      onCompleteFiado(appointment);
-                      onClose();
-                    }}
+                    onClick={() => setConfirmingAction((prev) => (prev === 'fiado' ? null : 'fiado'))}
                     title="Concluir no Fiado"
-                    className="shrink-0 h-11 px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50"
+                    className={`shrink-0 h-11 px-3.5 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50 ${
+                      confirmingAction === 'fiado'
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                        : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
+                    }`}
                   >
                     <Clock3 size={14} className="text-amber-400 shrink-0" />
                     <span>Fiado</span>
                   </button>
                 )}
+              </div>
+            )}
+
+            {confirmingAction === 'fiado' && !paid && !isBarter && !isFiado && onCompleteFiado && (
+              <div className="bg-amber-950/30 border border-amber-500/40 rounded-2xl p-3 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={15} className="text-amber-400 shrink-0 mt-0.5" />
+                  <p className="text-white font-semibold text-xs leading-snug">
+                    Concluir atendimento de {firstName} no <span className="text-amber-300">Fiado</span> (R$ {totalAmount.toFixed(2).replace('.', ',')})?
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmingAction(null)}
+                    className="h-10 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs transition-all touch-manipulation disabled:opacity-50"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirmingAction(null);
+                      onCompleteFiado(appointment);
+                      onClose();
+                    }}
+                    className="h-10 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 touch-manipulation disabled:opacity-50"
+                  >
+                    <Clock3 size={13} />
+                    <span>Confirmar Fiado</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -711,40 +749,71 @@ export default function AppointmentActionSheet({
               </div>
             )}
 
-            {/* Linha Final Compacta: WhatsApp + Cancelar */}
-            <div className="flex items-stretch gap-2">
-              <button
-                type="button"
-                onClick={handleSendWhatsAppReminder}
-                title="WhatsApp"
-                aria-label="WhatsApp"
-                className="w-11 h-10 shrink-0 rounded-xl bg-zinc-950 hover:bg-emerald-500/15 border border-zinc-800 hover:border-emerald-500/40 text-emerald-400 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
-              >
-                <span className="relative inline-flex items-center justify-center">
-                  <MessageCircle size={20} strokeWidth={2} className="text-emerald-400" />
-                  <Phone
-                    size={8.5}
-                    strokeWidth={2.4}
-                    className="text-emerald-400 fill-emerald-400 absolute"
-                  />
-                </span>
-              </button>
-
-              {onChangeStatus && (
+            {/* Linha Final Compacta: WhatsApp + Cancelar (com confirmação inline em 2 toques) */}
+            {confirmingAction === 'cancel' && onChangeStatus ? (
+              <div className="bg-red-950/30 border border-red-500/40 rounded-2xl p-3 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={15} className="text-red-400 shrink-0 mt-0.5" />
+                  <p className="text-white font-semibold text-xs leading-snug">
+                    Cancelar horário de {firstName}{startTime ? ` às ${startTime}` : ''}?
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmingAction(null)}
+                    className="h-10 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs transition-all touch-manipulation disabled:opacity-50"
+                  >
+                    Manter
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirmingAction(null);
+                      onChangeStatus(appointment.id, 'cancelado');
+                      onClose();
+                    }}
+                    className="h-10 px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 touch-manipulation disabled:opacity-50"
+                  >
+                    <XCircle size={13} />
+                    <span>Confirmar</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-stretch gap-2">
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    onChangeStatus(appointment.id, 'cancelado');
-                    onClose();
-                  }}
-                  className="flex-1 h-10 px-3 rounded-xl bg-zinc-950 hover:bg-red-950/30 border border-zinc-800 hover:border-accent/40 text-xs font-semibold text-zinc-400 hover:text-accent-light flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50"
+                  onClick={handleSendWhatsAppReminder}
+                  title="WhatsApp"
+                  aria-label="WhatsApp"
+                  className="w-11 h-11 shrink-0 rounded-xl bg-zinc-950 hover:bg-emerald-500/15 border border-zinc-800 hover:border-emerald-500/40 text-emerald-400 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
                 >
-                  <XCircle size={14} className="text-accent-light shrink-0" />
-                  <span className="truncate">Cancelar</span>
+                  <span className="relative inline-flex items-center justify-center">
+                    <MessageCircle size={20} strokeWidth={2} className="text-emerald-400" />
+                    <Phone
+                      size={8.5}
+                      strokeWidth={2.4}
+                      className="text-emerald-400 fill-emerald-400 absolute"
+                    />
+                  </span>
                 </button>
-              )}
-            </div>
+
+                {onChangeStatus && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmingAction('cancel')}
+                    className="flex-1 h-11 px-3 rounded-xl bg-zinc-950 hover:bg-red-950/30 border border-zinc-800 hover:border-accent/40 text-xs font-semibold text-zinc-400 hover:text-accent-light flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50"
+                  >
+                    <XCircle size={14} className="text-accent-light shrink-0" />
+                    <span className="truncate">Cancelar</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -38,100 +38,147 @@ export default function ScheduleDayRow({ day, entry, onChange, disabled = false 
     });
   }
 
+  function handleStartChange(nextVal) {
+    setStart(nextVal);
+    if (/^\d{2}:\d{2}/.test(nextVal)) {
+      emit({ start_time: nextVal.slice(0, 5) });
+    }
+  }
+
+  function handleEndChange(nextVal) {
+    setEnd(nextVal);
+    if (/^\d{2}:\d{2}/.test(nextVal)) {
+      emit({ end_time: nextVal.slice(0, 5) });
+    }
+  }
+
+  function handleLunchStartChange(nextVal) {
+    setLunchStart(nextVal);
+    if (/^\d{2}:\d{2}/.test(nextVal)) {
+      emit({ lunch_start: nextVal.slice(0, 5) });
+    }
+  }
+
+  function handleLunchEndChange(nextVal) {
+    setLunchEnd(nextVal);
+    if (/^\d{2}:\d{2}/.test(nextVal)) {
+      emit({ lunch_end: nextVal.slice(0, 5) });
+    }
+  }
+
   return (
-    <div className={`bg-surface border border-zinc-800 rounded-xl px-4 py-3.5 ${disabled ? "opacity-80" : ""}`}>
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={active}
-          disabled={disabled}
-          onClick={() => emit({ active: !active })}
-          className={`relative shrink-0 w-11 h-6 rounded-full transition-all touch-manipulation ${
-            disabled ? "opacity-55 cursor-not-allowed" : "active:scale-95"
-          } ${active ? "bg-accent" : "bg-zinc-700"}`}
-        >
-          <span
-            className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
-              active ? "translate-x-5" : "translate-x-0"
-            }`}
-          />
-        </button>
-
-        <div className="flex-1 min-w-0">
-          <p
-            className={`text-sm font-medium ${active ? "text-white" : "text-zinc-500"}`}
-          >
-            {day.label}
-          </p>
-          {!active && <p className="text-zinc-600 text-xs">Fechado</p>}
-        </div>
-
-        {active && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <input
-              type="time"
-              value={start}
-              disabled={disabled}
-              onChange={(e) => setStart(e.target.value)}
-              onBlur={() => emit({ start_time: start })}
-              className="bg-elevated border border-zinc-700 rounded-lg px-2 py-1.5 text-base text-white w-[86px] focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-            <span className="text-zinc-600 text-xs">–</span>
-            <input
-              type="time"
-              value={end}
-              disabled={disabled}
-              onChange={(e) => setEnd(e.target.value)}
-              onBlur={() => emit({ end_time: end })}
-              className="bg-elevated border border-zinc-700 rounded-lg px-2 py-1.5 text-base text-white w-[86px] focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-          </div>
-        )}
-      </div>
-
-      {active && (
-        <div className="mt-3 pt-3 border-t border-zinc-800/80 flex items-center gap-3">
+    <div className={`bg-surface border border-zinc-800 rounded-xl px-3.5 py-3.5 ${disabled ? "opacity-80" : ""}`}>
+      {/* Linha 1: Switch + Nome completo do dia + Status (sem espremer em 360px) */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <button
             type="button"
             role="switch"
-            aria-checked={hasLunch}
+            aria-checked={active}
+            aria-label={`Alternar expediente de ${day.label}`}
             disabled={disabled}
-            onClick={() => emit({ has_lunch_break: !hasLunch })}
-            className={`relative shrink-0 w-9 h-5 rounded-full transition-all touch-manipulation ${
+            onClick={() => emit({ active: !active })}
+            className={`relative shrink-0 w-11 h-6 rounded-full transition-all touch-manipulation ${
               disabled ? "opacity-55 cursor-not-allowed" : "active:scale-95"
-            } ${hasLunch ? "bg-accent" : "bg-zinc-700"}`}
+            } ${active ? "bg-accent" : "bg-zinc-700"}`}
           >
             <span
-              className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
-                hasLunch ? "translate-x-4" : "translate-x-0"
+              className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                active ? "translate-x-5" : "translate-x-0"
               }`}
             />
           </button>
 
-          <div className="flex-1 flex items-center gap-1.5 text-zinc-400 text-xs">
-            <Coffee size={13} className={hasLunch ? "text-accent-light" : ""} />
-            Almoço
+          <p
+            className={`text-sm font-semibold truncate ${active ? "text-white" : "text-zinc-400"}`}
+          >
+            {day.label}
+          </p>
+        </div>
+
+        <span
+          className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full border ${
+            active
+              ? "border-blue-500/30 bg-blue-500/10 text-blue-300"
+              : "border-zinc-800 bg-zinc-900/70 text-zinc-500"
+          }`}
+        >
+          {active ? "Aberto" : "Fechado"}
+        </span>
+      </div>
+
+      {/* Linha 2: Horários de início e fim com largura confortável para 16px no mobile */}
+      {active && (
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+          <input
+            type="time"
+            aria-label={`Abertura ${day.label}`}
+            value={start}
+            disabled={disabled}
+            onChange={(e) => handleStartChange(e.target.value)}
+            onBlur={() => emit({ start_time: start })}
+            className="w-full min-w-0 min-h-[44px] bg-elevated border border-zinc-700 rounded-xl px-2.5 py-2 text-base text-white focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
+          />
+          <span className="text-zinc-500 text-xs font-medium px-0.5">às</span>
+          <input
+            type="time"
+            aria-label={`Fechamento ${day.label}`}
+            value={end}
+            disabled={disabled}
+            onChange={(e) => handleEndChange(e.target.value)}
+            onBlur={() => emit({ end_time: end })}
+            className="w-full min-w-0 min-h-[44px] bg-elevated border border-zinc-700 rounded-xl px-2.5 py-2 text-base text-white focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
+          />
+        </div>
+      )}
+
+      {active && (
+        <div className="mt-3 pt-3 border-t border-zinc-800/80 space-y-2.5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hasLunch}
+              aria-label={`Alternar pausa de almoço em ${day.label}`}
+              disabled={disabled}
+              onClick={() => emit({ has_lunch_break: !hasLunch })}
+              className={`relative shrink-0 w-9 h-5 rounded-full transition-all touch-manipulation ${
+                disabled ? "opacity-55 cursor-not-allowed" : "active:scale-95"
+              } ${hasLunch ? "bg-accent" : "bg-zinc-700"}`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                  hasLunch ? "translate-x-4" : "translate-x-0"
+                }`}
+              />
+            </button>
+
+            <div className="flex-1 flex items-center gap-1.5 text-zinc-300 text-xs font-medium">
+              <Coffee size={13} className={hasLunch ? "text-accent-light" : "text-zinc-500"} />
+              Intervalo / Almoço
+            </div>
           </div>
 
           {hasLunch && (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
               <input
                 type="time"
+                aria-label={`Início do almoço ${day.label}`}
                 value={lunchStart}
                 disabled={disabled}
-                onChange={(e) => setLunchStart(e.target.value)}
+                onChange={(e) => handleLunchStartChange(e.target.value)}
                 onBlur={() => emit({ lunch_start: lunchStart })}
-                className="bg-elevated border border-zinc-700 rounded-lg px-2 py-1.5 text-base text-white w-[86px] focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full min-w-0 min-h-[44px] bg-elevated border border-zinc-700 rounded-xl px-2.5 py-2 text-base text-white focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
               />
-              <span className="text-zinc-600 text-xs">–</span>
+              <span className="text-zinc-500 text-xs font-medium px-0.5">às</span>
               <input
                 type="time"
+                aria-label={`Fim do almoço ${day.label}`}
                 value={lunchEnd}
                 disabled={disabled}
-                onChange={(e) => setLunchEnd(e.target.value)}
+                onChange={(e) => handleLunchEndChange(e.target.value)}
                 onBlur={() => emit({ lunch_end: lunchEnd })}
-                className="bg-elevated border border-zinc-700 rounded-lg px-2 py-1.5 text-base text-white w-[86px] focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full min-w-0 min-h-[44px] bg-elevated border border-zinc-700 rounded-xl px-2.5 py-2 text-base text-white focus:outline-none focus:ring-1 focus:ring-accent touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
           )}

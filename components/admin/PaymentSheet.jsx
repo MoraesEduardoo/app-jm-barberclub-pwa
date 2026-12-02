@@ -156,7 +156,6 @@ export default function PaymentSheet({ open, onClose, appointment }) {
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="45,00"
-            autoFocus
           />
         </FormField>
       </div>

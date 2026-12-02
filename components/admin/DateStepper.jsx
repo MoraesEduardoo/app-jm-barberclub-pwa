@@ -31,7 +31,7 @@ function formatShort(dateStr) {
 }
 
 const NAV_BTN =
-  "h-8 w-8 flex items-center justify-center rounded-lg bg-zinc-800/60 text-zinc-300 transition-all active:scale-95 active:bg-zinc-700 touch-manipulation select-none";
+  "h-9 w-9 flex items-center justify-center rounded-lg bg-zinc-800/60 text-zinc-300 transition-all active:scale-95 active:bg-zinc-700 touch-manipulation select-none";
 
 /**
  * Carrossel semanal (segunda a domingo) com indicadores dinâmicos de expediente:
@@ -106,7 +106,17 @@ export default function DateStepper({ value, onChange, barberId = null }) {
           </div>
         </div>
 
-        <div className="flex gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {value !== today && (
+            <button
+              type="button"
+              onClick={() => onChange(today)}
+              className="h-9 px-2.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/40 text-blue-300 text-xs font-semibold active:scale-95 transition-all touch-manipulation select-none"
+              aria-label="Voltar para hoje"
+            >
+              Hoje
+            </button>
+          )}
           {/* Mantém o mesmo dia da semana ao trocar de semana */}
           <button
             type="button"
@@ -145,6 +155,8 @@ export default function DateStepper({ value, onChange, barberId = null }) {
               className={`flex flex-col items-center justify-center py-2 rounded-xl border transition-all touch-manipulation select-none active:scale-95 ${
                 isSelected
                   ? "bg-red-600 border-red-600 text-white shadow-md shadow-red-900/30"
+                  : isToday
+                  ? "bg-zinc-900/75 border-blue-500/50 text-white active:bg-zinc-800"
                   : isOpen
                   ? "bg-zinc-900/45 border-zinc-800/60 text-zinc-300 active:bg-zinc-800"
                   : "bg-zinc-950/60 border-zinc-900 text-zinc-600 active:bg-zinc-900"

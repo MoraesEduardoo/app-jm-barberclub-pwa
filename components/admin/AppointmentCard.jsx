@@ -339,106 +339,117 @@ function AppointmentCard({
               : ''
           }`}
         >
-          {/* Linha 1: Alça de Arraste (Grab Handle) + Faixa de Horário + Duração (Esquerda) e Mover + Status (Direita) */}
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800/70">
-            <div className="flex items-center gap-1.5 font-mono tabular-nums text-[11px] min-w-0">
-              {!isCancelled && onDragHandlePointerDown && (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-label="Segure e arraste para mover o atendimento"
-                  title="Segure e arraste para mover na timeline"
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    onDragHandlePointerDown(e, appointment);
-                  }}
-                  className="touch-none select-none cursor-grab active:cursor-grabbing -ml-1.5 mr-0.5 p-1.5 rounded-lg text-zinc-400 hover:text-emerald-400 hover:bg-zinc-900/90 active:bg-emerald-500/20 active:text-emerald-300 transition-colors shrink-0 flex items-center justify-center"
-                >
-                  <GripVertical size={15} />
-                </div>
-              )}
-              {startTime && endTime ? (
-                <span className="font-bold truncate">
-                  <span className={startTimeClass}>{startTime}</span>
-                  <span className="text-zinc-600 mx-1">–</span>
-                  <span
-                    className={
-                      showEndOfShiftHighlight
-                        ? 'text-accent-light font-extrabold'
-                        : paid
-                        ? 'text-emerald-400 font-extrabold'
-                        : isFiado
-                        ? 'text-amber-400 font-extrabold'
-                        : showCompletedEndTimeBlue
-                        ? 'text-blue-400 font-extrabold'
-                        : startTimeClass
-                    }
+          {/* Linha 1: Alça de Arraste + Faixa de Horário completa + Duração (Esquerda) e Status (Direita) */}
+          <div className="pb-2 border-b border-zinc-800/70 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-mono tabular-nums text-[11px] min-w-0">
+                {!isCancelled && onDragHandlePointerDown && (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Segure e arraste para mover o atendimento"
+                    title="Segure e arraste para mover na timeline"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onDragHandlePointerDown(e, appointment);
+                    }}
+                    className="touch-none select-none cursor-grab active:cursor-grabbing -ml-1.5 h-9 w-8 rounded-lg text-zinc-400 hover:text-emerald-400 hover:bg-zinc-900/90 active:bg-emerald-500/20 active:text-emerald-300 transition-colors shrink-0 flex items-center justify-center"
                   >
-                    {endTime}
+                    <GripVertical size={16} />
+                  </div>
+                )}
+                {startTime && endTime ? (
+                  <span className="font-bold whitespace-nowrap">
+                    <span className={startTimeClass}>{startTime}</span>
+                    <span className="text-zinc-600 mx-1">–</span>
+                    <span
+                      className={
+                        showEndOfShiftHighlight
+                          ? 'text-accent-light font-extrabold'
+                          : paid
+                          ? 'text-emerald-400 font-extrabold'
+                          : isFiado
+                          ? 'text-amber-400 font-extrabold'
+                          : showCompletedEndTimeBlue
+                          ? 'text-blue-400 font-extrabold'
+                          : startTimeClass
+                      }
+                    >
+                      {endTime}
+                    </span>
                   </span>
-                </span>
-              ) : startTime ? (
-                <span className={`font-bold ${startTimeClass}`}>{startTime}</span>
-              ) : (
-                <span className="px-2 py-0.5 rounded-md bg-zinc-800/95 border border-zinc-700 text-zinc-200 font-semibold text-[10px]">
-                  Sem hora
-                </span>
-              )}
-              <span className="text-zinc-600">·</span>
-              <span className="text-zinc-400 font-medium shrink-0">{durationMin} min</span>
+                ) : startTime ? (
+                  <span className={`font-bold whitespace-nowrap ${startTimeClass}`}>{startTime}</span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md bg-zinc-800/95 border border-zinc-700 text-zinc-200 font-semibold text-[10px]">
+                    Sem hora
+                  </span>
+                )}
+                <span className="text-zinc-600 shrink-0">·</span>
+                <span className="text-zinc-400 font-medium whitespace-nowrap shrink-0">{durationMin}m</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {paid ? (
+                  <span
+                    title="Pago"
+                    aria-label="Pago"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400"
+                  >
+                    <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+                    <span>Pago</span>
+                  </span>
+                ) : (
+                  <div className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap ${statusTextClass}`}>
+                    {isCompleted ? (
+                      <CheckCircle2 size={12} className={`${completedIconColor} shrink-0`} />
+                    ) : (
+                      <span className={`h-1.5 w-1.5 rounded-full ${statusDotColor} shrink-0`} />
+                    )}
+                    <span>{statusLabel}</span>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {onMove && !isCancelled && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMove(appointment);
-                  }}
-                  title="Mover horário do atendimento"
-                  aria-label="Mover horário do atendimento"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-500 text-[10px] font-semibold text-zinc-300 hover:text-white active:scale-95 transition-all touch-manipulation"
-                >
-                  <ArrowUpDown size={10} className="text-accent-light shrink-0" />
-                  <span>Mover</span>
-                </button>
-              )}
-              {attachedProducts.length > 0 && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300/90">
-                  <ShoppingBag size={10} className="text-amber-400 shrink-0" />
-                  +{attachedProducts.length}
-                </span>
-              )}
-              {Number(appointment?.tip_amount) > 0 && (
-                <span
-                  title={`Gorjeta: R$ ${Number(appointment.tip_amount).toFixed(2).replace('.', ',')} (100% barbeiro)`}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/60 rounded px-1.5 py-0.5"
-                >
-                  <HeartHandshake size={10} className="text-emerald-400 shrink-0" />
-                  +R$ {Number(appointment.tip_amount).toFixed(0)}
-                </span>
-              )}
-              {paid ? (
-                <span
-                  title="Pago"
-                  aria-label="Pago"
-                  className="inline-flex items-center justify-center text-emerald-400"
-                >
-                  <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
-                </span>
-              ) : (
-                <div className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${statusTextClass}`}>
-                  {isCompleted ? (
-                    <CheckCircle2 size={12} className={`${completedIconColor} shrink-0`} />
-                  ) : (
-                    <span className={`h-1.5 w-1.5 rounded-full ${statusDotColor} shrink-0`} />
+            {((onMove && !isCancelled) || attachedProducts.length > 0 || Number(appointment?.tip_amount) > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {attachedProducts.length > 0 && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-[10px] font-semibold text-amber-300">
+                      <ShoppingBag size={10} className="text-amber-400 shrink-0" />
+                      +{attachedProducts.length} prod
+                    </span>
                   )}
-                  <span>{statusLabel}</span>
+                  {Number(appointment?.tip_amount) > 0 && (
+                    <span
+                      title={`Gorjeta: R$ ${Number(appointment.tip_amount).toFixed(2).replace('.', ',')} (100% barbeiro)`}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/60 rounded-md px-1.5 py-0.5"
+                    >
+                      <HeartHandshake size={10} className="text-emerald-400 shrink-0" />
+                      +R$ {Number(appointment.tip_amount).toFixed(0)}
+                    </span>
+                  )}
                 </div>
-              )}
-            </div>
+
+                {onMove && !isCancelled && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onMove(appointment);
+                    }}
+                    title="Mover horário do atendimento"
+                    aria-label="Mover horário do atendimento"
+                    className="ml-auto inline-flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-500 text-[11px] font-semibold text-zinc-200 hover:text-white active:scale-95 transition-all touch-manipulation"
+                  >
+                    <ArrowUpDown size={11} className="text-accent-light shrink-0" />
+                    <span>Mover</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Linha 2: Identificação do Cliente, Serviço/Profissional e Valor Total */}

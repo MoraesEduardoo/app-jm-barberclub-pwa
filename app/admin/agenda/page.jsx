@@ -9,6 +9,7 @@ import {
   Clock,
   GripVertical,
   ArrowDownToLine,
+  Plus,
 } from "lucide-react";
 import { useBarber } from "@/lib/barber-context";
 import { useNotifications } from "@/lib/notifications";
@@ -314,6 +315,7 @@ export default function AgendaPage() {
   const [preScheduleTarget, setPreScheduleTarget] = useState(null);
   const [filterMode, setFilterMode] = useState("all"); // 'all' | 'confirmado' | 'concluido' | 'pre_scheduled'
   const [walkInOpen, setWalkInOpen] = useState(false);
+  const [walkInWindow, setWalkInWindow] = useState(null);
   const [cyclesOpen, setCyclesOpen] = useState(false);
   const [dragState, setDragState] = useState(null);
   const dragStateRef = useRef(null);
@@ -325,6 +327,7 @@ export default function AgendaPage() {
     setActiveTab("agenda");
 
     const openFromNavbar = () => {
+      setWalkInWindow(null);
       setWalkInOpen(true);
     };
 
@@ -663,8 +666,24 @@ export default function AgendaPage() {
     }
   }
 
+  function handleOpenWalkInForGap(gapItem) {
+    if (dragStateRef.current?.appointment || !gapItem?.fromTime) return;
+    setWalkInWindow({
+      startTime: gapItem.fromTime,
+      endTime: gapItem.toTime,
+      gapMinutes: gapItem.gapMinutes,
+      barberId:
+        gapItem.barberId ||
+        (canViewAll ? viewedBarber?.id : barber?.id) ||
+        null,
+      date,
+    });
+    setWalkInOpen(true);
+  }
+
   function handleCloseWalkIn(result) {
     setWalkInOpen(false);
+    setWalkInWindow(null);
     if (result?.created) {
       invalidateCache("appointments:");
       invalidateCache("finance:");
@@ -1366,14 +1385,14 @@ export default function AgendaPage() {
         ) : (
           <div>
             {/* Cabeçalho da Linha do Tempo em Blocos */}
-            <div className="flex items-center justify-between mb-3 px-1">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-3 px-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 shrink-0">
                 <Clock size={12} className="text-accent-light" />
                 <span>Linha do Tempo</span>
               </div>
-              <span className="text-[11px] text-zinc-400 flex items-center gap-1">
-                <GripVertical size={11} className="text-emerald-400" />
-                <span>Segure na alça para arrastar ou toque em Mover</span>
+              <span className="text-[11px] text-zinc-400 flex items-center gap-1 min-w-0">
+                <GripVertical size={11} className="text-emerald-400 shrink-0" />
+                <span className="truncate">Arraste na alça ou toque no intervalo para encaixar</span>
               </span>
             </div>
 
@@ -1485,11 +1504,33 @@ export default function AgendaPage() {
                         </span>
                       </div>
 
-                      {/* Coluna Direita: Faixa de Intervalo Livre & Drop Zone Interativa */}
+                      {/* Coluna Direita: Faixa de Intervalo Livre & Drop Zone Interativa (clicável para encaixe rápido) */}
                       <div className="flex-1 min-w-0 py-1.5">
                         <div
+                          role={!isDraggingAny ? "button" : undefined}
+                          tabIndex={!isDraggingAny ? 0 : undefined}
+                          onClick={!isDraggingAny ? () => handleOpenWalkInForGap(item) : undefined}
+                          onKeyDown={
+                            !isDraggingAny
+                              ? (e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    handleOpenWalkInForGap(item);
+                                  }
+                                }
+                              : undefined
+                          }
+                          aria-label={
+                            !isDraggingAny
+                              ? `Agendar encaixe no intervalo livre de ${item.fromTime} até ${item.toTime}`
+                              : undefined
+                          }
                           style={{ minHeight: `${gapMinHeight}px` }}
-                          className={`w-full rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all duration-150 ${dropZoneClasses}`}
+                          className={`w-full rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition-all duration-150 ${dropZoneClasses} ${
+                            !isDraggingAny
+                              ? "cursor-pointer hover:border-blue-500/45 hover:bg-zinc-900/70 active:scale-[0.99] touch-manipulation"
+                              : ""
+                          }`}
                         >
                           <div className="flex flex-col justify-center min-w-0">
                             <span
@@ -1524,6 +1565,13 @@ export default function AgendaPage() {
                               </span>
                             </div>
                           </div>
+
+                          {!isDraggingAny && (
+                            <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/30 text-[11px] font-semibold text-blue-300">
+                              <Plus size={12} />
+                              <span>Encaixar</span>
+                            </span>
+                          )}
 
                           {isDraggingAny && canDropInGap && (
                             <span
@@ -1781,6 +1829,8 @@ export default function AgendaPage() {
         canPickBarber={canViewAll}
         existingAppointments={appointments}
         initialDate={date}
+        initialTime={walkInWindow?.startTime || null}
+        initialWindow={walkInWindow}
       />
 
       <ClientCyclesSheet

@@ -3,25 +3,26 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { CalendarDays, Scissors, Clock, Users2, Plus } from 'lucide-react';
+import { CalendarDays, TrendingUp, Users, Clock, Plus } from 'lucide-react';
 import { useBarber } from '@/lib/barber-context';
 import { warmupAdminTabsData } from '@/lib/admin-cache';
 import { PERMISSION_KEYS } from '@/lib/auth';
 
 /**
- * Abas laterais da pílula flutuante inferior (v2.8.2):
- * Esquerda: Agenda, Serviços
+ * Abas laterais da pílula flutuante inferior (mobile-first no polegar):
+ * Esquerda: Agenda, Financeiro
  * Centro: Botão Circular Flutuante Elevado (+ Novo Atendimento / Encaixe)
- * Direita: Expediente, Equipa
+ * Direita: Clientes, Expediente
+ * (Serviços & Preços e Equipe & Permissões ficam acessíveis no menu lateral)
  */
 const LEFT_TABS = [
   { key: 'agenda', href: '/admin/agenda', label: 'Agenda', icon: CalendarDays },
-  { key: 'servicos', href: '/admin/servicos', label: 'Serviços', icon: Scissors },
+  { key: 'financeiro', href: '/admin/financeiro', label: 'Financeiro', icon: TrendingUp },
 ];
 
 const RIGHT_TABS = [
+  { key: 'clientes', href: '/admin/clientes', label: 'Clientes', icon: Users },
   { key: 'expediente', href: '/admin/expediente', label: 'Expediente', icon: Clock },
-  { key: 'equipe', href: '/admin/equipe', label: 'Equipa', icon: Users2 },
 ];
 
 const ALL_TABS = [...LEFT_TABS, ...RIGHT_TABS];
@@ -47,7 +48,7 @@ export default function BottomNav() {
         // ignora caso prefetch não esteja disponível
       }
     });
-    ['/admin/financeiro', '/admin/clientes', '/admin/cancelados'].forEach((route) => {
+    ['/admin/servicos', '/admin/equipe', '/admin/cancelados'].forEach((route) => {
       try {
         router.prefetch(route);
       } catch {
@@ -160,14 +161,14 @@ export default function BottomNav() {
         <ul className="flex items-center justify-between gap-0.5">
           {LEFT_TABS.map(renderTabItem)}
 
-          {/* Botão Central em Destaque (Circular Flutuante Elevado) */}
+          {/* Botão Central em Destaque (Circular Flutuante Elevado — 56x56px real em Tailwind v3) */}
           <li className="shrink-0 px-1.5 flex items-center justify-center">
             <button
               type="button"
               onClick={handleCenterAction}
               aria-label="Novo atendimento ou encaixe"
               title="Novo atendimento / Encaixe"
-              className="-mt-6 h-13 w-13 sm:h-14 sm:w-14 rounded-full bg-red-600 hover:bg-red-500 active:bg-red-700 text-white shadow-lg shadow-red-600/40 ring-4 ring-black/95 flex items-center justify-center active:scale-95 transition-all duration-200 touch-manipulation"
+              className="-mt-6 h-14 w-14 rounded-full bg-red-600 hover:bg-red-500 active:bg-red-700 text-white shadow-lg shadow-red-600/40 ring-4 ring-black/95 flex items-center justify-center active:scale-95 transition-all duration-200 touch-manipulation"
             >
               <Plus size={25} strokeWidth={2.6} />
             </button>
