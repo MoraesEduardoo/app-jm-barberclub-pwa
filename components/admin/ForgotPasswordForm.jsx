@@ -9,6 +9,7 @@ import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 export default function ForgotPasswordForm({ initialError = "" }) {
   const [phone, setPhone] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [show, setShow] = useState(false);
@@ -24,7 +25,7 @@ export default function ForgotPasswordForm({ initialError = "" }) {
       setError("Digite um telefone válido com DDD (mínimo 10 dígitos).");
       return;
     }
-    if (password.length < 6) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       setError(`A nova senha precisa ter no mínimo ${MIN_PASSWORD_LENGTH} caracteres.`);
       return;
     }
@@ -39,6 +40,7 @@ export default function ForgotPasswordForm({ initialError = "" }) {
         phone,
         password,
         confirm,
+        recoveryCode,
       });
 
       if (!res.ok) {
@@ -86,6 +88,24 @@ export default function ForgotPasswordForm({ initialError = "" }) {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="(83) 9 9999-9999"
+                disabled={loading || success}
+                className="w-full h-12 rounded-xl bg-elevated border border-zinc-700/80 pl-10 pr-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent transition-all touch-manipulation"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-zinc-400 text-xs font-medium mb-1.5">
+              Código de recuperação (exigido se já possui senha)
+            </label>
+            <div className="relative">
+              <ShieldCheck size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                autoComplete="one-time-code"
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value)}
+                placeholder="Informe o código recebido (ou deixe vazio no 1º acesso)"
                 disabled={loading || success}
                 className="w-full h-12 rounded-xl bg-elevated border border-zinc-700/80 pl-10 pr-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent transition-all touch-manipulation"
               />

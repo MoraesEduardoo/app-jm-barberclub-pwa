@@ -2,7 +2,8 @@ node_modules/
 .next/
 .env
 .env.local
-.env*.local
+.env.*
+!.env.example
 *.zip
 *.bundle
 *.patch
@@ -12,3 +13,4 @@ public/sw.js.map
 public/workbox-*.js
 public/worker-*.js
 .vercel/
+supabase/.temp/
