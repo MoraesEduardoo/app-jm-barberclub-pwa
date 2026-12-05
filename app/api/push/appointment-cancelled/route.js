@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { executeAppointmentCancellation, isCancelledStatus } from '@/lib/cancellation';
-import { notifyCancelledAppointment } from '@/lib/push';
+import { notifyCancelledAppointment, verifyPushWebhookSecret } from '@/lib/push';
 
 /**
  * POST /api/push/appointment-cancelled
@@ -31,14 +31,13 @@ import { notifyCancelledAppointment } from '@/lib/push';
 export const runtime = 'nodejs';
 
 export async function POST(request) {
-  const secret = process.env.PUSH_WEBHOOK_SECRET;
-
-  if (!secret) {
-    console.error('[push/appointment-cancelled] PUSH_WEBHOOK_SECRET não definido no ambiente.');
-    return NextResponse.json({ error: 'Endpoint não configurado.' }, { status: 500 });
-  }
-
-  if (request.headers.get('x-push-secret') !== secret) {
+  const auth = verifyPushWebhookSecret(request);
+  if (!auth.ok) {
+    if (auth.reason === 'missing_server_secret') {
+      console.error('[push/appointment-cancelled] PUSH_WEBHOOK_SECRET não definido no ambiente.');
+      return NextResponse.json({ error: 'Endpoint não configurado.' }, { status: 500 });
+    }
+    console.warn('[push/appointment-cancelled] Requisição não autorizada:', { reason: auth.reason });
     return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
   }
 

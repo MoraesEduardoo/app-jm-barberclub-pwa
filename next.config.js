@@ -67,7 +67,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https://*.supabase.co",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fcm.googleapis.com https://*.push.services.mozilla.com https://*.notify.windows.com https://web.push.apple.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fcm.googleapis.com https://android.googleapis.com https://*.push.services.mozilla.com https://*.notify.windows.com https://web.push.apple.com https://*.push.apple.com",
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",
@@ -127,6 +127,24 @@ const nextConfig = {
       {
         source: '/login',
         headers: PRIVATE_NO_STORE_HEADERS,
+      },
+      {
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+        ],
+      },
+      {
+        source: '/workbox-:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+        ],
+      },
+      {
+        source: '/worker-:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+        ],
       },
     ]
   },

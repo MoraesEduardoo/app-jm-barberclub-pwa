@@ -425,19 +425,39 @@ export default function NotificationBell() {
       const subscription = await reg?.pushManager?.getSubscription();
 
       if (subscription) {
-        setPushStatus('subscribed');
+        // Verifica se a assinatura local ainda corresponde à chave VAPID ativa no servidor
+        try {
+          const currentVapidKey = await getVapidPublicKeyString();
+          const currentVapidBytes = urlBase64ToUint8Array(currentVapidKey);
+          if (!checkSameVapidKey(subscription, currentVapidBytes)) {
+            await subscription.unsubscribe().catch(() => {});
+            setPushStatus('unsubscribed');
+            return;
+          }
+        } catch {
+          // Se a consulta da VAPID falhar temporariamente, mantém tentativa de sincronia
+        }
 
         if (barber?.id) {
-          fetch('/api/push/subscribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({
-              subscription: subscription.toJSON(),
-              barberId: barber.id,
-            }),
-          }).catch(() => {});
+          try {
+            const syncRes = await fetch('/api/push/subscribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({
+                subscription: subscription.toJSON(),
+                barberId: barber.id,
+              }),
+            });
+            if (!syncRes.ok) {
+              console.warn('[NotificationBell] Falha ao sincronizar inscrição push com o servidor:', syncRes.status);
+            }
+          } catch (syncErr) {
+            console.warn('[NotificationBell] Erro de rede ao sincronizar inscrição push:', syncErr?.message || syncErr);
+          }
         }
+
+        setPushStatus('subscribed');
       } else {
         setPushStatus('unsubscribed');
       }

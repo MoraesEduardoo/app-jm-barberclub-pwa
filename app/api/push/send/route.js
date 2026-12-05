@@ -1,8 +1,8 @@
-import crypto from 'node:crypto';
 import webpush from 'web-push';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireBarber } from '@/lib/auth-server';
 import { hasPermission, isLeadership, PERMISSION_KEYS } from '@/lib/auth';
+import { cleanEnvValue, verifyPushWebhookSecret } from '@/lib/push';
 
 export const runtime = 'nodejs';
 
@@ -10,25 +10,16 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 let vapidConfigured = false;
 
 function hasValidWebhookSecret(request) {
-  const expected = (process.env.PUSH_WEBHOOK_SECRET || '').trim();
-  if (!expected) return false;
-
-  const headerSecret = (request.headers.get('x-push-secret') || '').trim();
-  const authHeader = request.headers.get('authorization') || '';
-  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
-  const provided = headerSecret || (bearerMatch ? bearerMatch[1].trim() : '');
-
-  const bufA = Buffer.from(provided, 'utf8');
-  const bufB = Buffer.from(expected, 'utf8');
-  if (bufA.length !== bufB.length || bufA.length === 0) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  return verifyPushWebhookSecret(request).ok;
 }
 
 function ensureVapid() {
   if (vapidConfigured) return true;
-  const subject = process.env.VAPID_SUBJECT || 'mailto:contato@jmbarberclub.com.br';
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
+  const subject = cleanEnvValue(process.env.VAPID_SUBJECT || '') || 'mailto:contato@jmbarberclub.com.br';
+  const publicKey = cleanEnvValue(
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || ''
+  );
+  const privateKey = cleanEnvValue(process.env.VAPID_PRIVATE_KEY || '');
 
   if (!publicKey || !privateKey) {
     return false;
@@ -39,7 +30,7 @@ function ensureVapid() {
     vapidConfigured = true;
     return true;
   } catch (err) {
-    console.error('Erro ao configurar VAPID:', err);
+    console.error('Erro ao configurar VAPID:', err?.message || err);
     return false;
   }
 }
