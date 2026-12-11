@@ -24,6 +24,7 @@ import {
   Wallet,
   Receipt,
   Handshake,
+  Shirt,
 } from 'lucide-react';
 import { useBarber } from '@/lib/barber-context';
 import { PERMISSION_KEYS } from '@/lib/auth';
@@ -223,6 +224,37 @@ export default function HamburgerDrawer({
                     </span>
                     <span className="text-[10px] text-zinc-500">
                       Catálogo, produtos e conveniência
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight size={14} className="text-zinc-600" />
+              </Link>
+
+              {/* Camisas (Catálogo Isolado da Loja jm-barberclub-store) */}
+              <Link
+                href="/admin/camisas"
+                onClick={onClose}
+                className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
+                  pathname?.startsWith('/admin/camisas')
+                    ? 'bg-amber-500/15 text-white font-medium border border-amber-500/35'
+                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className="h-8 w-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
+                    <Shirt size={16} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-semibold block leading-tight">
+                        Camisas
+                      </span>
+                      <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-bold uppercase">
+                        Loja
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-zinc-500">
+                      Catálogo da jm-barberclub-store
                     </span>
                   </div>
                 </div>

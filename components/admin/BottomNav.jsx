@@ -48,7 +48,7 @@ export default function BottomNav() {
         // ignora caso prefetch não esteja disponível
       }
     });
-    ['/admin/servicos', '/admin/equipe', '/admin/cancelados'].forEach((route) => {
+    ['/admin/servicos', '/admin/camisas', '/admin/equipe', '/admin/cancelados'].forEach((route) => {
       try {
         router.prefetch(route);
       } catch {
@@ -79,6 +79,7 @@ export default function BottomNav() {
       (key === 'agenda' &&
         (isRootDefault || activeTab === 'agenda') &&
         !pathname?.startsWith('/admin/servicos') &&
+        !pathname?.startsWith('/admin/camisas') &&
         !pathname?.startsWith('/admin/expediente') &&
         !pathname?.startsWith('/admin/equipe') &&
         !pathname?.startsWith('/admin/financeiro') &&

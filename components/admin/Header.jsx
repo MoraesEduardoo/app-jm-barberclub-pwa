@@ -10,6 +10,7 @@ import NotificationBell from './NotificationBell';
 const TITLES = {
   '/admin/agenda': 'Agenda',
   '/admin/servicos': 'Serviços & Preços',
+  '/admin/camisas': 'Camisas • Loja',
   '/admin/expediente': 'Expediente',
   '/admin/financeiro/completo': 'Despesas & Faturamento',
   '/admin/financeiro': 'Caixa & Faturamento',

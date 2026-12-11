@@ -24,6 +24,7 @@ function resolveTabFromPathname(pathname) {
     return "agenda";
   }
   if (pathname.startsWith("/admin/servicos")) return "servicos";
+  if (pathname.startsWith("/admin/camisas")) return "camisas";
   if (pathname.startsWith("/admin/expediente")) return "expediente";
   if (pathname.startsWith("/admin/equipe")) return "equipe";
   if (pathname.startsWith("/admin/financeiro")) return "financeiro";
