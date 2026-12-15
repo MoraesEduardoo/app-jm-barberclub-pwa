@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import Link from 'next/link';
 import {
   Plus,
   Lock,
@@ -155,10 +156,14 @@ export default function ServicosPage() {
   }, []);
 
   useEffect(() => {
+    if (!canManage && !isChief) {
+      setLoading(false);
+      return;
+    }
     const cachedServices = getCache(SERVICES_KEY);
     const hasLoadedServices = Array.isArray(cachedServices) && cachedServices.length > 0;
     loadCatalog({ silent: hasLoadedServices });
-  }, [loadCatalog]);
+  }, [canManage, isChief, loadCatalog]);
 
   function handleCloseServiceSheet() {
     setSheetOpen(false);
@@ -248,14 +253,25 @@ export default function ServicosPage() {
     }, 400);
   }
 
-  if (!canManage) {
+  if (!canManage && !isChief) {
     return (
-      <div className="flex flex-col items-center justify-center px-8 pt-24 text-center gap-3">
-        <Lock className="text-zinc-600" size={28} />
-        <p className="text-zinc-500 text-sm">
-          Você não tem permissão para gerenciar serviços e produtos. Fale com o barbeiro
-          chefe para liberar esse acesso.
-        </p>
+      <div className="px-4 pt-16 pb-28 max-w-md mx-auto text-center space-y-4">
+        <div className="mx-auto h-14 w-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400">
+          <Lock size={24} />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-white text-base font-bold">Acesso restrito a Serviços</h1>
+          <p className="text-zinc-400 text-xs leading-relaxed">
+            Você não tem permissão para gerenciar serviços e produtos. Fale com o barbeiro
+            chefe para liberar esse acesso.
+          </p>
+        </div>
+        <Link
+          href="/admin/agenda"
+          className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold transition-colors touch-manipulation"
+        >
+          Voltar para a Agenda
+        </Link>
       </div>
     );
   }

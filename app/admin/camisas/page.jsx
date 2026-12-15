@@ -44,7 +44,7 @@ import {
 } from '@/lib/constants/jerseys';
 import { cacheKeys, getCache, setCache } from '@/lib/admin-cache';
 import { useBarber } from '@/lib/barber-context';
-import { isChefe, isLeadership } from '@/lib/auth';
+import { isChefe } from '@/lib/auth';
 import { toast } from '@/lib/toast';
 import JerseyFormSheet from '@/components/admin/JerseyFormSheet';
 
@@ -344,9 +344,9 @@ function ReorderableJerseyItem(props) {
 
 export default function CamisasPage() {
   const { barber } = useBarber();
-  // Acesso estritamente restrito ao Matheus / Liderança (`isChefe` / `isLeadership`).
-  // Barbeiros comuns (como o William) não enxergam nem acessam este módulo.
-  const canAccessStore = isChefe(barber) || isLeadership(barber);
+  // Acesso estritamente restrito ao Chefe / Admin (`isChefe`).
+  // Barbeiros comuns e secundários (como o William) não enxergam nem acessam este módulo.
+  const canAccessStore = isChefe(barber);
 
   const [jerseys, setJerseys] = useState(() => {
     if (!canAccessStore) return [];

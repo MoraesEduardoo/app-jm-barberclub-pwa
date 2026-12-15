@@ -22,8 +22,6 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import {
-  updateTeamMemberRole,
-  updateTeamMemberPermission,
   toggleTeamMemberActive,
   removeTeamMember,
   updateTeamMemberAdvancedCommissions,
@@ -32,8 +30,7 @@ import { createRecoveryLink } from "@/lib/actions/recovery";
 import { useBarber } from "@/lib/barber-context";
 import {
   PERMISSION_KEYS,
-  PERMISSION_DEFINITIONS,
-  getRolePermissionPreset,
+  BARBER_PERMISSION_DEFINITIONS,
   normalizePermissions,
   hasCustomPermissions,
 } from "@/lib/auth";
@@ -58,18 +55,24 @@ function whatsappNumber(phone) {
  * 4. Proteção contra auto-remoção de `manage_team` pelo administrador logado
  * 5. Regra de caixa individual preservada (acesso ao caixa de outro profissional exige `view_global_finance`)
  */
-export default function TeamMemberCard({ member, onChanged, onUpdated }) {
+export default function TeamMemberCard({
+  member,
+  onChanged,
+  onUpdated,
+  onOpenPermissions,
+}) {
   const {
     barber: loggedBarber,
+    isChefe: loggedIsChefe,
     can,
     refreshTeam,
-    refreshBarber,
   } = useBarber();
 
-  const canManageTeam = can(PERMISSION_KEYS.MANAGE_TEAM);
+  const canManageTeam = Boolean(loggedIsChefe);
   const canViewGlobalFinance = can(PERMISSION_KEYS.VIEW_GLOBAL_FINANCE);
   const canManageScheduleBlocks = can(PERMISSION_KEYS.MANAGE_SCHEDULE_BLOCKS);
   const canManageServices = can(PERMISSION_KEYS.MANAGE_SERVICES);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   const [isPending, startTransition] = useTransition();
   const recoveryLock = useRef(false);
@@ -100,10 +103,6 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
     )
   );
   const [commissionSaving, setCommissionSaving] = useState(false);
-
-  // Controle de salvamento do cargo e de cada permissão individual
-  const [roleSaving, setRoleSaving] = useState(false);
-  const [savingPermKey, setSavingPermKey] = useState(null);
 
   const permissionsKeySignature = JSON.stringify(
     normalizePermissions(member.permissions, member.role)
@@ -148,7 +147,7 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
 
   const activePermCount = useMemo(
     () =>
-      PERMISSION_DEFINITIONS.filter((def) => Boolean(normalizedPerms[def.key])).length,
+      BARBER_PERMISSION_DEFINITIONS.filter((def) => Boolean(normalizedPerms[def.key])).length,
     [normalizedPerms]
   );
 
@@ -169,128 +168,6 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
       : Math.min(100, Math.max(0, Math.round(Number(productCommissionDraft) || 0)));
   const isCommissionDirty =
     draftServicePreview !== curServiceComm || draftProductPreview !== curProductComm;
-
-  function handleRoleChange(newRole) {
-    if (!canManageTeam) {
-      toast.error("Você não tem permissão para alterar cargos da equipe.");
-      return;
-    }
-    if (isSelf && newRole !== "admin") {
-      toast.warning("Você não pode remover seu próprio perfil de Chefe / Admin.");
-      return;
-    }
-
-    const prevRole = memberState.role;
-    const prevPerms = memberState.permissions;
-    const nextPreset = getRolePermissionPreset(newRole);
-    if (isSelf) {
-      nextPreset[PERMISSION_KEYS.MANAGE_TEAM] = true;
-    }
-    const optimisticPerms = {
-      ...(memberState.permissions || {}),
-      ...nextPreset,
-    };
-
-    setMemberState((prev) => ({
-      ...prev,
-      role: newRole,
-      permissions: optimisticPerms,
-    }));
-    setRoleSaving(true);
-
-    startTransition(async () => {
-      try {
-        const res = await updateTeamMemberRole(member.id, newRole);
-        const roleName =
-          newRole === "admin"
-            ? "Chefe / Admin"
-            : newRole === "manager"
-            ? "Gerente"
-            : "Barbeiro";
-        if (res?.permissions) {
-          setMemberState((prev) => ({
-            ...prev,
-            role: newRole,
-            permissions: res.permissions,
-          }));
-        }
-        toast.success(
-          `Perfil ${roleName} aplicado para ${member.name}. Você pode ajustar os interruptores abaixo livremente.`
-        );
-        if (isSelf && refreshBarber) await refreshBarber();
-        if (refreshTeam) await refreshTeam({ force: true });
-        if (onUpdated) onUpdated();
-      } catch (err) {
-        toast.error(err?.message || "Erro ao alterar cargo.");
-        setMemberState((prev) => ({
-          ...prev,
-          role: prevRole,
-          permissions: prevPerms,
-        }));
-      } finally {
-        setRoleSaving(false);
-      }
-    });
-  }
-
-  async function handleTogglePermission(permDef) {
-    if (!canManageTeam) {
-      toast.error("Você não tem permissão para alterar acessos da equipe.");
-      return;
-    }
-
-    const key = permDef.key;
-    const currentValue = Boolean(normalizedPerms[key]);
-    const nextValue = !currentValue;
-
-    if (isSelf && key === PERMISSION_KEYS.MANAGE_TEAM && !nextValue) {
-      toast.warning("Protegido: você não pode remover sua própria permissão de gerenciar equipe.");
-      return;
-    }
-
-    if (savingPermKey || roleSaving) return;
-
-    const prevPerms = memberState.permissions;
-    setSavingPermKey(key);
-    setMemberState((prev) => ({
-      ...prev,
-      permissions: {
-        ...normalizePermissions(prev.permissions, prev.role),
-        [key]: nextValue,
-      },
-    }));
-
-    try {
-      const res = await updateTeamMemberPermission(member.id, key, nextValue);
-      if (res?.permissions) {
-        setMemberState((prev) => ({
-          ...prev,
-          permissions: res.permissions,
-        }));
-      }
-      toast.success(
-        nextValue
-          ? `Permissão "${permDef.label}" ativada para ${member.name}.`
-          : `Permissão "${permDef.label}" desativada para ${member.name}.`
-      );
-      if (isSelf && refreshBarber) {
-        await refreshBarber();
-      }
-      if (refreshTeam) {
-        await refreshTeam({ force: true });
-      }
-      if (onUpdated) onUpdated();
-    } catch (err) {
-      console.error("Erro ao atualizar permissão:", err);
-      setMemberState((prev) => ({
-        ...prev,
-        permissions: prevPerms,
-      }));
-      toast.error(err?.message || "Não foi possível salvar a permissão.");
-    } finally {
-      setSavingPermKey(null);
-    }
-  }
 
   async function handleSaveCommissions({ force = false } = {}) {
     if (!canManageTeam) {
@@ -451,15 +328,16 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
 
   async function handleRemove() {
     if (!canManageTeam || isSelf) return;
-    if (!confirm(`Remover ${member.name} da equipe?`)) return;
     try {
       await removeTeamMember(member.id);
       toast.success(`${member.name} foi removido da equipe.`);
+      setConfirmingRemove(false);
       if (refreshTeam) refreshTeam({ force: true });
       if (onChanged) onChanged(member.id);
     } catch (error) {
       console.error(error);
       toast.error(error?.message || "Erro ao remover colaborador.");
+      setConfirmingRemove(false);
     }
   }
 
@@ -700,177 +578,80 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
         </div>
       )}
 
-      {/* Seletor de Perfis (Atalhos Rápidos) + Permissões Individuais */}
-      <div className="border-t border-zinc-800/80 pt-3 space-y-3">
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
-              <ShieldCheck size={14} className="text-accent" />
-              Perfil (Atalho Rápido)
-            </span>
-            {roleSaving ? (
-              <span className="text-[10px] text-accent-light flex items-center gap-1">
-                <Loader2 size={10} className="animate-spin" /> Aplicando…
-              </span>
-            ) : !canManageTeam ? (
-              <span className="text-[10px] text-zinc-500 flex items-center gap-1">
-                <Lock size={10} /> Somente Chefe
-              </span>
-            ) : isCustomizedPerms ? (
-              <span className="rounded-md bg-blue-500/15 border border-blue-500/30 px-2 py-0.5 text-[10px] font-semibold text-blue-300">
-                Personalizado
-              </span>
-            ) : null}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <button
-              type="button"
-              disabled={!canManageTeam || isPending || roleSaving || isSelf}
-              onClick={() => handleRoleChange("barber")}
-              className={`p-2.5 rounded-xl border text-left transition-all touch-manipulation ${
-                memberState.role === "barber"
-                  ? "bg-zinc-800/90 border-zinc-500 text-white shadow-sm ring-1 ring-zinc-500/40"
-                  : "bg-surface/50 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-              } ${!canManageTeam || isSelf ? "opacity-55 cursor-not-allowed" : ""}`}
-            >
-              <div className="flex items-center gap-1.5 font-bold text-xs text-zinc-200">
-                <span>✂️ Barbeiro</span>
+      {/* Painel de Permissões (Exclusivo do Chefe) */}
+      <div className="border-t border-zinc-800/80 pt-3 space-y-2.5">
+        {isChief ? (
+          <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck size={15} className="text-amber-300 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-amber-200 leading-tight">
+                  Acesso Total (Chefe / Admin)
+                </p>
+                <p className="text-[10.5px] text-amber-200/75 leading-snug mt-0.5">
+                  Inclui Equipe & Permissões, Catálogo de Camisas e Troca de Serviço.
+                </p>
               </div>
-              <p className="text-[10px] text-zinc-400 mt-1 leading-tight">
-                Agenda própria, comissões e caixa individual.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              disabled={!canManageTeam || isPending || roleSaving || isSelf}
-              onClick={() => handleRoleChange("manager")}
-              className={`p-2.5 rounded-xl border text-left transition-all touch-manipulation ${
-                memberState.role === "manager"
-                  ? "bg-emerald-500/15 border-emerald-500 text-white shadow-sm ring-1 ring-emerald-500/40"
-                  : "bg-surface/50 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-              } ${!canManageTeam || isSelf ? "opacity-55 cursor-not-allowed" : ""}`}
-            >
-              <div className="flex items-center gap-1.5 font-bold text-xs text-emerald-400">
-                <span>👔 Gerente</span>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-zinc-950/85 border border-zinc-800/90 rounded-xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <SlidersHorizontal size={13} className="text-accent-light shrink-0" />
+                <span className="text-xs font-semibold text-zinc-200 truncate">
+                  Permissões de Acesso
+                </span>
+                {isCustomizedPerms && (
+                  <span className="rounded-md bg-blue-500/15 border border-blue-500/30 px-1.5 py-0.5 text-[9.5px] font-semibold text-blue-300 shrink-0">
+                    Personalizado
+                  </span>
+                )}
               </div>
-              <p className="text-[10px] text-zinc-400 mt-1 leading-tight">
-                Agenda da equipe, serviços, expediente e caixa individual.
-              </p>
-            </button>
+              <span className="font-mono text-[10.5px] text-zinc-400 shrink-0">
+                {activePermCount}/{BARBER_PERMISSION_DEFINITIONS.length} ativas
+              </span>
+            </div>
 
-            <button
-              type="button"
-              disabled={!canManageTeam || isPending || roleSaving}
-              onClick={() => handleRoleChange("admin")}
-              className={`p-2.5 rounded-xl border text-left transition-all touch-manipulation ${
-                memberState.role === "admin"
-                  ? "bg-amber-500/15 border-amber-500 text-white shadow-sm ring-1 ring-amber-500/40"
-                  : "bg-surface/50 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-              } ${!canManageTeam ? "opacity-55 cursor-not-allowed" : ""}`}
-            >
-              <div className="flex items-center gap-1.5 font-bold text-xs text-amber-300">
-                <span>👑 Chefe / Admin</span>
-              </div>
-              <p className="text-[10px] text-zinc-400 mt-1 leading-tight">
-                Atalho com todas as permissões operacionais e globais ativas.
-              </p>
-            </button>
+            {/* Resumo visual rápido dos módulos liberados */}
+            <div className="flex flex-wrap gap-1.5">
+              {BARBER_PERMISSION_DEFINITIONS.map((def) => {
+                const enabled = Boolean(normalizedPerms[def.key]);
+                return (
+                  <span
+                    key={def.key}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border ${
+                      enabled
+                        ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-300"
+                        : "bg-zinc-900/90 border-zinc-800 text-zinc-500"
+                    }`}
+                  >
+                    {enabled ? <Check size={10} /> : <Lock size={9} />}
+                    <span>{def.shortLabel || def.label}</span>
+                  </span>
+                );
+              })}
+            </div>
+
+            {canManageTeam && typeof onOpenPermissions === "function" && (
+              <button
+                type="button"
+                onClick={() => onOpenPermissions(memberState)}
+                className="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-accent/50 px-3.5 py-2 text-xs font-bold text-white active:scale-[0.99] transition-all touch-manipulation"
+              >
+                <span className="flex items-center gap-2">
+                  <SlidersHorizontal size={14} className="text-accent-light" />
+                  <span>Gerenciar Permissões</span>
+                </span>
+                <ChevronRight size={15} className="text-zinc-400" />
+              </button>
+            )}
+
+            <p className="text-[10px] text-zinc-500 leading-snug">
+              Catálogo de Camisas e gestão de Equipe/Permissões permanecem exclusivos do Chefe.
+            </p>
           </div>
-        </div>
-
-        {/* Permissões Individuais (Switches Granulares) */}
-        <div className="bg-zinc-950/80 border border-zinc-800/90 rounded-xl p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
-              <SlidersHorizontal size={13} className="text-accent-light" />
-              Permissões Individuais
-            </span>
-            <span className="font-mono text-[10px] text-zinc-400">
-              {activePermCount}/{PERMISSION_DEFINITIONS.length} ativas
-            </span>
-          </div>
-
-          <div className="divide-y divide-zinc-800/70">
-            {PERMISSION_DEFINITIONS.map((permDef) => {
-              const checked = Boolean(normalizedPerms[permDef.key]);
-              const isSelfLockedManageTeam =
-                isSelf && permDef.key === PERMISSION_KEYS.MANAGE_TEAM;
-              const isSavingThis = savingPermKey === permDef.key;
-              const disabled =
-                !canManageTeam ||
-                isSelfLockedManageTeam ||
-                Boolean(savingPermKey) ||
-                roleSaving;
-
-              return (
-                <div
-                  key={permDef.key}
-                  className="py-2.5 first:pt-1 last:pb-0.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={`text-xs font-medium leading-tight ${
-                          checked ? "text-white" : "text-zinc-300"
-                        }`}
-                      >
-                        {permDef.label}
-                      </span>
-                      {isSelfLockedManageTeam && (
-                        <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 bg-amber-500/15 border border-amber-500/30 text-[9.5px] font-semibold text-amber-300">
-                          <Lock size={9} /> Obrigatório
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[10.5px] text-zinc-500 leading-snug mt-0.5">
-                      {isSelfLockedManageTeam
-                        ? "Protegido: você não pode remover sua própria permissão de gerenciar equipe."
-                        : permDef.description}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {isSavingThis && (
-                      <Loader2 size={13} className="animate-spin text-accent-light" />
-                    )}
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={checked}
-                      aria-label={`${permDef.label} para ${member.name}`}
-                      disabled={disabled}
-                      onClick={() => handleTogglePermission(permDef)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent transition-all touch-manipulation select-none ${
-                        checked
-                          ? isSelfLockedManageTeam
-                            ? "bg-amber-600/80"
-                            : "bg-accent shadow-sm shadow-accent/30"
-                          : "bg-zinc-800 hover:bg-zinc-700"
-                      } ${
-                        disabled
-                          ? "opacity-60 cursor-not-allowed"
-                          : "cursor-pointer active:scale-95"
-                      }`}
-                    >
-                      <span
-                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                          checked ? "translate-x-5" : "translate-x-0.5"
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <p className="text-[10px] text-zinc-500 pt-1 border-t border-zinc-800/60">
-            Caixa individual preservado: cada profissional sempre mantém acesso à própria agenda,
-            comissões e caixa pessoal.
-          </p>
-        </div>
+        )}
       </div>
 
       {/* Ações Administrativas (Recuperação de senha & Remoção — apenas para outros membros) */}
@@ -882,7 +663,7 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
               type="button"
               onClick={handleRecoveryLink}
               disabled={recovery.loading}
-              className="flex items-center gap-1.5 text-zinc-400 text-xs font-medium hover:text-white transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 text-zinc-400 text-xs font-medium hover:text-white transition-colors disabled:opacity-50 min-h-[36px]"
             >
               {recovery.loading ? (
                 <Loader2 size={13} className="animate-spin text-accent" />
@@ -901,21 +682,21 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
             )}
 
             {recovery.link && (
-              <div className="mt-2.5 flex items-center gap-2">
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <a
                   href={`https://wa.me/${whatsappNumber(recovery.link.phone)}?text=${encodeURIComponent(
                     `Olá, ${recovery.link.name}! Use este link para definir sua nova senha do painel da barbearia: ${recovery.link.url}`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-[11px] font-semibold text-white active:bg-accent-dark"
+                  className="min-h-[38px] flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-[11px] font-semibold text-white active:bg-accent-dark"
                 >
                   <MessageCircle size={13} /> Enviar no WhatsApp
                 </a>
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="flex items-center gap-1.5 rounded-full border border-zinc-700 px-3 py-1.5 text-[11px] font-medium text-zinc-300 hover:text-white"
+                  className="min-h-[38px] flex items-center gap-1.5 rounded-full border border-zinc-700 px-3 py-1.5 text-[11px] font-medium text-zinc-300 hover:text-white"
                 >
                   <Copy size={13} /> {recovery.copied ? "Copiado" : "Copiar"}
                 </button>
@@ -923,15 +704,41 @@ export default function TeamMemberCard({ member, onChanged, onUpdated }) {
             )}
           </div>
 
-          {/* Remover da equipe */}
-          <div className="border-t border-zinc-800/80 pt-2 flex justify-end">
-            <button
-              type="button"
-              onClick={handleRemove}
-              className="flex items-center gap-1.5 text-red-400 text-xs font-medium hover:opacity-80 transition-opacity"
-            >
-              <Trash2 size={13} /> Remover da equipe
-            </button>
+          {/* Remover da equipe (confirmação em 2 toques) */}
+          <div className="border-t border-zinc-800/80 pt-2">
+            {!confirmingRemove ? (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRemove(true)}
+                  className="min-h-[38px] flex items-center gap-1.5 text-red-400 text-xs font-medium hover:opacity-80 transition-opacity touch-manipulation"
+                >
+                  <Trash2 size={13} /> Remover da equipe
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-red-950/45 border border-red-500/45 px-3 py-2">
+                <span className="text-xs font-semibold text-red-200">
+                  Remover {member.name}?
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingRemove(false)}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold"
+                  >
+                    Não
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRemove}
+                    className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold"
+                  >
+                    Remover
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}

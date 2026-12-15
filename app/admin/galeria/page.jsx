@@ -1,16 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EyeOff, ImageOff, Plus, RefreshCcw, Sparkles } from "lucide-react";
+import { EyeOff, ImageOff, Lock, Plus, RefreshCcw, Sparkles } from "lucide-react";
 import { listGallery } from "@/lib/actions/gallery";
 import { endSession } from "@/lib/session";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { GALLERY_CATEGORIES, GALLERY_TABLE, categoryLabel } from "@/lib/constants/gallery";
+import { useBarber } from "@/lib/barber-context";
+import { PERMISSION_KEYS } from "@/lib/auth";
 import GalleryUploadSheet from "@/components/admin/GalleryUploadSheet";
 import GalleryItemSheet from "@/components/admin/GalleryItemSheet";
 import Link from "next/link";
 
 export default function GaleriaPage() {
+  const { can } = useBarber();
+  const canAccessGallery = can(PERMISSION_KEYS.ACCESS_GALLERY);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -21,6 +25,10 @@ export default function GaleriaPage() {
   const requestRef = useRef(0);
 
   const load = useCallback(async ({ silent = false } = {}) => {
+    if (!canAccessGallery) {
+      setLoading(false);
+      return;
+    }
     const requestId = ++requestRef.current;
     if (!silent) {
       setLoading(true);
@@ -45,18 +53,25 @@ export default function GaleriaPage() {
         setLoading(false);
       }
     }
-  }, []);
+  }, [canAccessGallery]);
 
   useEffect(() => {
     mountedRef.current = true;
+    if (!canAccessGallery) {
+      setLoading(false);
+      return () => {
+        mountedRef.current = false;
+      };
+    }
     load();
     return () => {
       mountedRef.current = false;
     };
-  }, [load]);
+  }, [load, canAccessGallery]);
 
   // Sincronização em tempo real caso o banco suporte Postgres Changes
   useEffect(() => {
+    if (!canAccessGallery) return;
     let timer;
     const refresh = () => {
       clearTimeout(timer);
@@ -81,12 +96,35 @@ export default function GaleriaPage() {
     } catch {
       // Ignora erro de realtime se offline
     }
-  }, [load]);
+  }, [load, canAccessGallery]);
 
   const visibleItems = useMemo(
     () => (filter === "todos" ? items : items.filter((i) => i.category === filter)),
     [items, filter],
   );
+
+  if (!canAccessGallery) {
+    return (
+      <div className="px-4 pt-16 pb-28 max-w-md mx-auto text-center space-y-4">
+        <div className="mx-auto h-14 w-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400">
+          <Lock size={24} />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-white text-base font-bold">Acesso restrito à Galeria</h1>
+          <p className="text-zinc-400 text-xs leading-relaxed">
+            Seu perfil não possui permissão ativa para acessar a galeria de cortes. Solicite ao
+            barbeiro chefe caso precise desse acesso.
+          </p>
+        </div>
+        <Link
+          href="/admin/agenda"
+          className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold transition-colors touch-manipulation"
+        >
+          Voltar para a Agenda
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="px-4 pt-4 pb-24">

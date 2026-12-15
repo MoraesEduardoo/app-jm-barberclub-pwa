@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { CalendarDays, TrendingUp, Users, Clock, Plus } from 'lucide-react';
@@ -12,53 +12,98 @@ import { PERMISSION_KEYS } from '@/lib/auth';
  * Abas laterais da pílula flutuante inferior (mobile-first no polegar):
  * Esquerda: Agenda, Financeiro
  * Centro: Botão Circular Flutuante Elevado (+ Novo Atendimento / Encaixe)
- * Direita: Clientes, Expediente
- * (Serviços & Preços e Equipe & Permissões ficam acessíveis no menu lateral)
+ * Direita: Clientes (se access_clients), Expediente (se manage_schedule_blocks ou Chefe)
+ * Quando nenhuma aba da direita estiver liberada, balanceia automaticamente como:
+ * Agenda | + | Financeiro
  */
-const LEFT_TABS = [
-  { key: 'agenda', href: '/admin/agenda', label: 'Agenda', icon: CalendarDays },
-  { key: 'financeiro', href: '/admin/financeiro', label: 'Financeiro', icon: TrendingUp },
-];
-
-const RIGHT_TABS = [
-  { key: 'clientes', href: '/admin/clientes', label: 'Clientes', icon: Users },
-  { key: 'expediente', href: '/admin/expediente', label: 'Expediente', icon: Clock },
-];
-
-const ALL_TABS = [...LEFT_TABS, ...RIGHT_TABS];
+const AGENDA_TAB = {
+  key: 'agenda',
+  href: '/admin/agenda',
+  label: 'Agenda',
+  icon: CalendarDays,
+};
+const FINANCEIRO_TAB = {
+  key: 'financeiro',
+  href: '/admin/financeiro',
+  label: 'Financeiro',
+  icon: TrendingUp,
+};
+const CLIENTES_TAB = {
+  key: 'clientes',
+  href: '/admin/clientes',
+  label: 'Clientes',
+  icon: Users,
+};
+const EXPEDIENTE_TAB = {
+  key: 'expediente',
+  href: '/admin/expediente',
+  label: 'Expediente',
+  icon: Clock,
+};
 
 export default function BottomNav() {
   const pathname = usePathname();
   const router = useRouter();
   const {
     barber,
-    isLeadership,
+    isChefe,
     scopeBarberId,
     can,
     activeTab,
     setActiveTab,
   } = useBarber();
 
-  // Faz prefetch proativo das rotas do App Router assim que a barra inferior é montada
+  const canAccessClients = can(PERMISSION_KEYS.ACCESS_CLIENTS);
+  const canManageSchedule =
+    Boolean(isChefe) || can(PERMISSION_KEYS.MANAGE_SCHEDULE_BLOCKS);
+  const canManageServices =
+    Boolean(isChefe) || can(PERMISSION_KEYS.MANAGE_SERVICES);
+  const canAccessGallery = can(PERMISSION_KEYS.ACCESS_GALLERY);
+
+  const { leftTabs, rightTabs } = useMemo(() => {
+    const rightCandidates = [];
+    if (canAccessClients) rightCandidates.push(CLIENTES_TAB);
+    if (canManageSchedule) rightCandidates.push(EXPEDIENTE_TAB);
+
+    if (rightCandidates.length === 0) {
+      return {
+        leftTabs: [AGENDA_TAB],
+        rightTabs: [FINANCEIRO_TAB],
+      };
+    }
+
+    return {
+      leftTabs: [AGENDA_TAB, FINANCEIRO_TAB],
+      rightTabs: rightCandidates,
+    };
+  }, [canAccessClients, canManageSchedule]);
+
+  // Faz prefetch proativo apenas das rotas permitidas para o barbeiro logado
   useEffect(() => {
-    ALL_TABS.forEach(({ href }) => {
+    const routesToPrefetch = ['/admin/agenda', '/admin/financeiro', '/admin/cancelados'];
+    if (canAccessClients) routesToPrefetch.push('/admin/clientes');
+    if (canManageSchedule) routesToPrefetch.push('/admin/expediente');
+    if (canManageServices) routesToPrefetch.push('/admin/servicos');
+    if (canAccessGallery) routesToPrefetch.push('/admin/galeria');
+    if (isChefe) {
+      routesToPrefetch.push('/admin/camisas', '/admin/equipe');
+    }
+
+    routesToPrefetch.forEach((route) => {
       try {
-        router.prefetch(href);
+        router.prefetch(route);
       } catch {
         // ignora caso prefetch não esteja disponível
       }
     });
-    const extraRoutes = isLeadership
-      ? ['/admin/servicos', '/admin/camisas', '/admin/equipe', '/admin/cancelados']
-      : ['/admin/servicos', '/admin/equipe', '/admin/cancelados'];
-    extraRoutes.forEach((route) => {
-      try {
-        router.prefetch(route);
-      } catch {
-        // ignora
-      }
-    });
-  }, [router, isLeadership]);
+  }, [
+    router,
+    isChefe,
+    canAccessClients,
+    canManageSchedule,
+    canManageServices,
+    canAccessGallery,
+  ]);
 
   const handleWarmupInteraction = () => {
     if (!barber?.id) return;
@@ -163,7 +208,7 @@ export default function BottomNav() {
         aria-label="Navegação principal do painel"
       >
         <ul className="flex items-center justify-between gap-0.5">
-          {LEFT_TABS.map(renderTabItem)}
+          {leftTabs.map(renderTabItem)}
 
           {/* Botão Central em Destaque (Circular Flutuante Elevado — 56x56px real em Tailwind v3) */}
           <li className="shrink-0 px-1.5 flex items-center justify-center">
@@ -178,7 +223,7 @@ export default function BottomNav() {
             </button>
           </li>
 
-          {RIGHT_TABS.map(renderTabItem)}
+          {rightTabs.map(renderTabItem)}
         </ul>
       </nav>
     </div>

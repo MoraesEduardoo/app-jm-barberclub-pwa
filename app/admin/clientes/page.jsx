@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Users,
   Search,
   MessageSquare,
   ChevronRight,
+  Lock,
 } from 'lucide-react';
 import { listClients } from '@/lib/actions/clients';
 import { useBarber } from '@/lib/barber-context';
@@ -17,6 +19,7 @@ import { DEFAULT_MATHEUS_ID, DEFAULT_WILLIAM_ID } from '@/lib/constants/barbers'
 
 export default function ClientesPage() {
   const { barber, team, can } = useBarber();
+  const canAccessClients = can(PERMISSION_KEYS.ACCESS_CLIENTS);
   const canViewAll = can(PERMISSION_KEYS.VIEW_ALL_SCHEDULES);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -82,6 +85,10 @@ export default function ClientesPage() {
   const [selectedClient, setSelectedClient] = useState(null);
 
   useEffect(() => {
+    if (!canAccessClients) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const currentCached = getCache(clientsKey);
     if (currentCached) {
@@ -119,7 +126,7 @@ export default function ClientesPage() {
     return () => {
       active = false;
     };
-  }, [debouncedSearch, filter, effectiveBarberFilter, clientsKey]);
+  }, [canAccessClients, debouncedSearch, filter, effectiveBarberFilter, clientsKey]);
 
   function handleWhatsApp(client, e) {
     if (e) e.stopPropagation();
@@ -156,6 +163,29 @@ export default function ClientesPage() {
         }
       })
       .catch((err) => console.error(err));
+  }
+
+  if (!canAccessClients) {
+    return (
+      <div className="px-4 pt-16 pb-28 max-w-md mx-auto text-center space-y-4">
+        <div className="mx-auto h-14 w-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400">
+          <Lock size={24} />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-white text-base font-bold">Acesso restrito a Clientes</h1>
+          <p className="text-zinc-400 text-xs leading-relaxed">
+            Seu perfil não possui permissão ativa para consultar a base de clientes. Solicite ao
+            barbeiro chefe caso precise desse acesso.
+          </p>
+        </div>
+        <Link
+          href="/admin/agenda"
+          className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold transition-colors touch-manipulation"
+        >
+          Voltar para a Agenda
+        </Link>
+      </div>
+    );
   }
 
   return (
