@@ -40,8 +40,9 @@ export default function HamburgerDrawer({
   onOpenBarter,
 }) {
   const pathname = usePathname();
-  const { barber, isChefe, isManager, can, signOut } = useBarber();
+  const { barber, isChefe, isManager, isLeadership, can, signOut } = useBarber();
   const canViewGlobalFinance = can(PERMISSION_KEYS.VIEW_GLOBAL_FINANCE);
+  const canAccessStore = Boolean(isChefe || isManager || isLeadership);
   const [copied, setCopied] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -106,7 +107,7 @@ export default function HamburgerDrawer({
               type="button"
               onClick={onClose}
               aria-label="Fechar menu"
-              className="h-8 w-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              className="h-10 w-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors touch-manipulation shrink-0"
             >
               <X size={18} />
             </button>
@@ -230,36 +231,38 @@ export default function HamburgerDrawer({
                 <ChevronRight size={14} className="text-zinc-600" />
               </Link>
 
-              {/* Camisas (Catálogo Isolado da Loja jm-barberclub-store) */}
-              <Link
-                href="/admin/camisas"
-                onClick={onClose}
-                className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
-                  pathname?.startsWith('/admin/camisas')
-                    ? 'bg-amber-500/15 text-white font-medium border border-amber-500/35'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
-                    <Shirt size={16} />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold block leading-tight">
-                        Camisas
-                      </span>
-                      <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-bold uppercase">
-                        Loja
+              {/* Camisas (Catálogo Isolado da Loja jm-barberclub-store — exclusivo Liderança/Admin) */}
+              {canAccessStore && (
+                <Link
+                  href="/admin/camisas"
+                  onClick={onClose}
+                  className={`flex items-center justify-between gap-2 min-h-[48px] p-2.5 rounded-xl transition-all touch-manipulation ${
+                    pathname?.startsWith('/admin/camisas')
+                      ? 'bg-amber-500/15 text-white font-medium border border-amber-500/35'
+                      : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="h-8 w-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 shrink-0">
+                      <Shirt size={16} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-semibold block leading-tight truncate">
+                          Camisas
+                        </span>
+                        <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-bold uppercase shrink-0">
+                          Loja
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-zinc-500 block truncate">
+                        Catálogo da jm-barberclub-store
                       </span>
                     </div>
-                    <span className="text-[10px] text-zinc-500">
-                      Catálogo da jm-barberclub-store
-                    </span>
                   </div>
-                </div>
-                <ChevronRight size={14} className="text-zinc-600" />
-              </Link>
+                  <ChevronRight size={14} className="text-zinc-600 shrink-0" />
+                </Link>
+              )}
 
               {/* Equipe & Permissões */}
               <Link

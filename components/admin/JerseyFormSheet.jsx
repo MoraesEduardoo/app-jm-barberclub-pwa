@@ -2,9 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Ban,
   Check,
+  Copy,
   Crown,
   Loader2,
+  Percent,
   Shirt,
   Sparkles,
   Trash2,
@@ -27,8 +30,10 @@ import {
   JERSEY_LINE_KEYS,
   JERSEY_SIZES,
   calculatePixPrice,
+  computeTotalStockFromSizeStock,
   formatBRL,
-  normalizeJerseySizes,
+  mergeAllConfiguredSizes,
+  normalizeSizeStock,
 } from '@/lib/constants/jerseys';
 import { compressImage } from '@/lib/image-compress';
 import { toast } from '@/lib/toast';
@@ -41,7 +46,7 @@ function sanitizeDecimalInput(raw) {
   return `${parts[0]}.${parts.slice(1).join('')}`;
 }
 
-function parsePriceValue(raw) {
+function parseDecimalValue(raw) {
   const cleaned = sanitizeDecimalInput(raw);
   if (!cleaned) return NaN;
   const parsed = Number.parseFloat(cleaned);
@@ -55,8 +60,33 @@ function formatPriceForInput(price) {
   return num.toFixed(2).replace('.', ',');
 }
 
-export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved }) {
+function formatDiscountForInput(discount) {
+  if (discount === null || discount === undefined || discount === '') {
+    return String(DEFAULT_PIX_DISCOUNT_PERCENT);
+  }
+  const num = Number(discount);
+  if (!Number.isFinite(num)) return String(DEFAULT_PIX_DISCOUNT_PERCENT);
+  return Number.isInteger(num) ? String(num) : String(num).replace('.', ',');
+}
+
+function buildSizeStockInputMap(rawSizeStock) {
+  const normalized = normalizeSizeStock(rawSizeStock);
+  const map = {};
+  for (const [size, qty] of Object.entries(normalized)) {
+    map[size] = String(qty);
+  }
+  return map;
+}
+
+export default function JerseyFormSheet({
+  open,
+  onClose,
+  jersey = null,
+  duplicateFrom = null,
+  onSaved,
+}) {
   const isEditing = Boolean(jersey?.id);
+  const isDuplicating = !isEditing && Boolean(duplicateFrom);
   const fileInputRef = useRef(null);
 
   const [name, setName] = useState('');
@@ -64,8 +94,13 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
   const [league, setLeague] = useState('');
   const [line, setLine] = useState(JERSEY_LINE_KEYS.PREMIUM);
   const [priceInput, setPriceInput] = useState('');
+  const [pixDiscountInput, setPixDiscountInput] = useState(
+    String(DEFAULT_PIX_DISCOUNT_PERCENT)
+  );
   const [description, setDescription] = useState('');
   const [sizes, setSizes] = useState(['P', 'M', 'G', 'GG']);
+  const [sizeStockInputs, setSizeStockInputs] = useState({});
+  const [showPerSizeStock, setShowPerSizeStock] = useState(false);
   const [stockQuantity, setStockQuantity] = useState('');
   const [isActive, setIsActive] = useState(true);
 
@@ -85,41 +120,55 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
     setPendingBlob(null);
     setIsPhotoRemoved(false);
 
-    if (jersey?.id) {
-      setName(jersey.name || '');
-      setClub(jersey.club || '');
-      setLeague(jersey.league || '');
+    const source = jersey?.id ? jersey : duplicateFrom;
+    if (source) {
+      const initialName = jersey?.id
+        ? source.name || ''
+        : `${String(source.name || 'Camisa').replace(/\s*\(Cópia\)\s*$/i, '').trim()} (Cópia)`;
+      const initialSizeStock = buildSizeStockInputMap(source.size_stock);
+      const mergedSizes = mergeAllConfiguredSizes(
+        source.all_sizes || source.sizes,
+        source.size_stock
+      );
+
+      setName(initialName);
+      setClub(source.club || '');
+      setLeague(source.league || '');
       setLine(
-        jersey.line === JERSEY_LINE_KEYS.BASIC
+        source.line === JERSEY_LINE_KEYS.BASIC
           ? JERSEY_LINE_KEYS.BASIC
           : JERSEY_LINE_KEYS.PREMIUM
       );
-      setPriceInput(formatPriceForInput(jersey.price));
-      setDescription(jersey.description || '');
-      const normalized = normalizeJerseySizes(jersey.sizes);
-      setSizes(normalized.length > 0 ? normalized : ['P', 'M', 'G', 'GG']);
+      setPriceInput(formatPriceForInput(source.price));
+      setPixDiscountInput(formatDiscountForInput(source.pix_discount_percent));
+      setDescription(source.description || '');
+      setSizes(mergedSizes.length > 0 ? mergedSizes : ['P', 'M', 'G', 'GG']);
+      setSizeStockInputs(initialSizeStock);
+      setShowPerSizeStock(Object.keys(initialSizeStock).length > 0);
       setStockQuantity(
-        jersey.stock_quantity !== null && jersey.stock_quantity !== undefined
-          ? String(jersey.stock_quantity)
+        source.stock_quantity !== null && source.stock_quantity !== undefined
+          ? String(source.stock_quantity)
           : ''
       );
-      setIsActive(jersey.is_active !== false);
-      setPreviewUrl(jersey.image_url || null);
+      setIsActive(jersey?.id ? source.is_active !== false : true);
+      setPreviewUrl(jersey?.id ? source.image_url || null : null);
     } else {
       setName('');
       setClub('');
       setLeague('');
       setLine(JERSEY_LINE_KEYS.PREMIUM);
       setPriceInput('');
+      setPixDiscountInput(String(DEFAULT_PIX_DISCOUNT_PERCENT));
       setDescription('');
       setSizes(['P', 'M', 'G', 'GG']);
+      setSizeStockInputs({});
+      setShowPerSizeStock(false);
       setStockQuantity('');
       setIsActive(true);
       setPreviewUrl(null);
     }
-  }, [open, jersey]);
+  }, [open, jersey, duplicateFrom]);
 
-  // Limpa URLs blob criadas localmente
   useEffect(() => {
     return () => {
       if (previewUrl && previewUrl.startsWith('blob:')) {
@@ -130,21 +179,69 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
     };
   }, [previewUrl]);
 
-  const parsedPrice = useMemo(() => parsePriceValue(priceInput), [priceInput]);
+  const parsedPrice = useMemo(() => parseDecimalValue(priceInput), [priceInput]);
+  const parsedPixDiscount = useMemo(() => {
+    if (pixDiscountInput.trim() === '') return DEFAULT_PIX_DISCOUNT_PERCENT;
+    const val = parseDecimalValue(pixDiscountInput);
+    if (!Number.isFinite(val)) return DEFAULT_PIX_DISCOUNT_PERCENT;
+    return Math.min(90, Math.max(0, Number(val.toFixed(2))));
+  }, [pixDiscountInput]);
+
   const pixPrice = useMemo(
     () =>
       Number.isFinite(parsedPrice) && parsedPrice > 0
-        ? calculatePixPrice(parsedPrice, DEFAULT_PIX_DISCOUNT_PERCENT)
+        ? calculatePixPrice(parsedPrice, parsedPixDiscount)
         : 0,
-    [parsedPrice]
+    [parsedPrice, parsedPixDiscount]
+  );
+
+  const normalizedSizeStockPreview = useMemo(
+    () => normalizeSizeStock(sizeStockInputs, sizes),
+    [sizeStockInputs, sizes]
+  );
+
+  const totalStockFromSizes = useMemo(
+    () => computeTotalStockFromSizeStock(normalizedSizeStockPreview),
+    [normalizedSizeStockPreview]
   );
 
   function handleToggleSize(size) {
     setSizes((prev) => {
       if (prev.includes(size)) {
+        setSizeStockInputs((cur) => {
+          const next = { ...cur };
+          delete next[size];
+          return next;
+        });
         return prev.filter((s) => s !== size);
       }
       return JERSEY_SIZES.filter((s) => s === size || prev.includes(s));
+    });
+  }
+
+  function handleSizeStockChange(size, rawValue) {
+    const digitsOnly = String(rawValue || '').replace(/[^0-9]/g, '').slice(0, 5);
+    setSizeStockInputs((prev) => {
+      const next = { ...prev };
+      if (digitsOnly === '') {
+        delete next[size];
+      } else {
+        next[size] = digitsOnly;
+      }
+      return next;
+    });
+  }
+
+  function handleToggleSizeSoldOut(size) {
+    setSizeStockInputs((prev) => {
+      const isSoldOut = String(prev[size] ?? '').trim() === '0';
+      const next = { ...prev };
+      if (isSoldOut) {
+        delete next[size];
+      } else {
+        next[size] = '0';
+      }
+      return next;
     });
   }
 
@@ -194,9 +291,18 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
       return;
     }
 
-    const numericPrice = parsePriceValue(priceInput);
+    const numericPrice = parseDecimalValue(priceInput);
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
       setError('Informe um preço válido em reais (ex.: 349,90 ou 149,90).');
+      return;
+    }
+
+    const numericPixDiscount =
+      pixDiscountInput.trim() === ''
+        ? DEFAULT_PIX_DISCOUNT_PERCENT
+        : parseDecimalValue(pixDiscountInput);
+    if (!Number.isFinite(numericPixDiscount) || numericPixDiscount < 0 || numericPixDiscount > 90) {
+      setError('O desconto PIX deve ficar entre 0% e 90%.');
       return;
     }
 
@@ -205,8 +311,13 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
       return;
     }
 
+    const cleanSizeStock = normalizeSizeStock(sizeStockInputs, sizes);
+    const computedFromSizes = computeTotalStockFromSizeStock(cleanSizeStock);
+
     let cleanStock = null;
-    if (stockQuantity.trim() !== '') {
+    if (computedFromSizes !== null) {
+      cleanStock = computedFromSizes;
+    } else if (stockQuantity.trim() !== '') {
       const parsedStock = Number.parseInt(stockQuantity.trim(), 10);
       if (!Number.isFinite(parsedStock) || parsedStock < 0) {
         setError('A quantidade em estoque deve ser um número inteiro maior ou igual a zero.');
@@ -223,8 +334,10 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
         league: league.trim(),
         line,
         price: Number(numericPrice.toFixed(2)),
+        pix_discount_percent: Number(numericPixDiscount.toFixed(2)),
         description: description.trim(),
         sizes,
+        size_stock: cleanSizeStock,
         stock_quantity: cleanStock,
         is_active: isActive,
       };
@@ -240,7 +353,6 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
 
       let savedItem = res.item;
 
-      // Upload ou remoção de foto no bucket dedicado `store-jerseys`
       if (pendingBlob) {
         const fd = new FormData();
         const ext = pendingBlob.type === 'image/webp' ? 'webp' : 'jpg';
@@ -259,7 +371,13 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
         }
       }
 
-      toast.success(isEditing ? 'Camisa atualizada no catálogo!' : 'Camisa cadastrada na loja!');
+      toast.success(
+        isEditing
+          ? 'Camisa atualizada no catálogo!'
+          : isDuplicating
+            ? 'Cópia cadastrada no catálogo!'
+            : 'Camisa cadastrada na loja!'
+      );
       if (typeof onSaved === 'function') {
         onSaved(savedItem, isEditing ? 'update' : 'create');
       }
@@ -300,9 +418,24 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
     <BottomSheet
       open={open}
       onClose={saving ? () => {} : onClose}
-      title={isEditing ? 'Editar Camisa' : 'Nova Camisa da Loja'}
+      title={
+        isEditing
+          ? 'Editar Camisa'
+          : isDuplicating
+            ? 'Duplicar Camisa'
+            : 'Nova Camisa da Loja'
+      }
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-2">
+        {isDuplicating && (
+          <div className="rounded-xl bg-blue-950/40 border border-blue-500/35 px-3.5 py-2.5 flex items-center gap-2 text-xs text-blue-200 leading-snug">
+            <Copy size={14} className="text-blue-300 shrink-0" />
+            <span>
+              Rascunho duplicado com os mesmos dados. Ajuste o nome, envie a nova foto e salve.
+            </span>
+          </div>
+        )}
+
         {error && (
           <div className="rounded-xl bg-red-950/50 border border-red-500/40 px-3.5 py-2.5 text-xs text-red-200 leading-snug">
             {error}
@@ -314,7 +447,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
           label="Foto da Camisa"
           hint="Enviada ao Storage dedicado (store-jerseys) para exibição em tempo real na loja"
         >
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-3">
             <div className="relative h-24 w-24 rounded-2xl bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
               {previewUrl ? (
                 <>
@@ -327,7 +460,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
                     type="button"
                     onClick={handleRemovePhoto}
                     aria-label="Remover foto"
-                    className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/80 text-zinc-200 hover:text-white border border-zinc-700 flex items-center justify-center active:scale-95 transition-transform"
+                    className="absolute top-1.5 right-1.5 h-7 w-7 rounded-full bg-black/85 text-zinc-200 hover:text-white border border-zinc-700 flex items-center justify-center active:scale-95 transition-transform touch-manipulation"
                   >
                     <X size={13} />
                   </button>
@@ -357,10 +490,10 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
                 className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold px-3 py-2.5 active:scale-[0.98] transition-all touch-manipulation disabled:opacity-50"
               >
                 <Upload size={15} className="text-accent-light shrink-0" />
-                <span>{previewUrl ? 'Trocar foto' : 'Selecionar foto'}</span>
+                <span className="truncate">{previewUrl ? 'Trocar foto' : 'Selecionar foto'}</span>
               </button>
               <p className="text-[11px] text-zinc-500 leading-tight">
-                JPG, PNG ou WebP (otimizada automaticamente antes do envio).
+                JPG, PNG ou WebP (otimizada automaticamente no celular).
               </p>
             </div>
           </div>
@@ -405,7 +538,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
               key={item}
               type="button"
               onClick={() => setLeague(item)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors touch-manipulation ${
+              className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors touch-manipulation ${
                 league === item
                   ? 'bg-accent/15 border-accent/40 text-accent-light'
                   : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
@@ -432,7 +565,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
                       setPriceInput(opt.suggestedPrice);
                     }
                   }}
-                  className={`min-h-[60px] p-3 rounded-xl border text-left transition-all active:scale-[0.98] touch-manipulation ${
+                  className={`min-h-[62px] p-3 rounded-xl border text-left transition-all active:scale-[0.98] touch-manipulation ${
                     selected
                       ? isPremium
                         ? 'bg-amber-500/15 border-amber-400/60 text-white'
@@ -444,12 +577,12 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
                     {isPremium ? (
                       <Crown
                         size={14}
-                        className={selected ? 'text-amber-300' : 'text-zinc-500'}
+                        className={selected ? 'text-amber-300 shrink-0' : 'text-zinc-500 shrink-0'}
                       />
                     ) : (
                       <Shirt
                         size={14}
-                        className={selected ? 'text-blue-300' : 'text-zinc-500'}
+                        className={selected ? 'text-blue-300 shrink-0' : 'text-zinc-500 shrink-0'}
                       />
                     )}
                     <span className="text-xs font-bold leading-tight">{opt.label}</span>
@@ -463,48 +596,74 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
           </div>
         </FormField>
 
-        {/* 5. Preço (R$) + Cálculo Automático de 5% OFF no PIX */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-          <FormField label="Preço (R$) *">
-            <TextInput
-              type="text"
-              inputMode="decimal"
-              value={priceInput}
-              onChange={(e) => setPriceInput(e.target.value)}
-              placeholder={line === JERSEY_LINE_KEYS.PREMIUM ? '349,90' : '149,90'}
-              required
-            />
-          </FormField>
+        {/* 5. Preço (R$) + Desconto PIX (%) configurável + Preview em tempo real */}
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <FormField label="Preço (R$) *">
+              <TextInput
+                type="text"
+                inputMode="decimal"
+                value={priceInput}
+                onChange={(e) => setPriceInput(e.target.value)}
+                placeholder={line === JERSEY_LINE_KEYS.PREMIUM ? '349,90' : '149,90'}
+                required
+              />
+            </FormField>
 
-          <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 px-3.5 py-2.5 sm:mt-[22px]">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-              <Sparkles size={12} />
-              <span>5% OFF no PIX (automático)</span>
+            <FormField label="Desconto PIX (%)">
+              <div className="relative">
+                <TextInput
+                  type="text"
+                  inputMode="decimal"
+                  value={pixDiscountInput}
+                  onChange={(e) => setPixDiscountInput(e.target.value)}
+                  placeholder="5"
+                  className="pr-8"
+                />
+                <Percent
+                  size={13}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
+                />
+              </div>
+            </FormField>
+          </div>
+
+          <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300 min-w-0">
+              <Sparkles size={13} className="shrink-0" />
+              <span className="truncate">
+                {parsedPixDiscount > 0
+                  ? `${String(parsedPixDiscount).replace('.', ',')}% OFF no PIX`
+                  : 'Sem desconto PIX (0%)'}
+              </span>
             </div>
-            <p className="text-base font-extrabold text-emerald-200 tabular-nums mt-0.5">
+            <p className="text-base font-extrabold text-emerald-200 tabular-nums shrink-0">
               {pixPrice > 0 ? formatBRL(pixPrice) : 'R$ 0,00'}
             </p>
           </div>
         </div>
 
-        {/* 6. Tamanhos disponíveis + Estoque opcional */}
+        {/* 6. Tamanhos disponíveis + Estoque por tamanho (opcional) / Esgotado */}
         <div className="space-y-3">
           <FormField label="Tamanhos disponíveis *">
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
               {JERSEY_SIZES.map((size) => {
                 const active = sizes.includes(size);
+                const isSoldOut = active && String(sizeStockInputs[size] ?? '').trim() === '0';
                 return (
                   <button
                     key={size}
                     type="button"
                     onClick={() => handleToggleSize(size)}
                     className={`min-h-[44px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all active:scale-95 touch-manipulation ${
-                      active
-                        ? 'bg-accent/20 border-accent text-white shadow-sm'
-                        : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
+                      isSoldOut
+                        ? 'bg-amber-950/35 border-amber-500/50 text-amber-200 line-through'
+                        : active
+                          ? 'bg-accent/20 border-accent text-white shadow-sm'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
                     }`}
                   >
-                    {active && <Check size={12} className="text-accent-light" />}
+                    {active && !isSoldOut && <Check size={12} className="text-accent-light shrink-0" />}
                     <span>{size}</span>
                   </button>
                 );
@@ -512,20 +671,101 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
             </div>
           </FormField>
 
-          <FormField
-            label="Quantidade em estoque (opcional)"
-            hint="Deixe em branco caso trabalhe sob encomenda ou sem controle unitário"
-          >
-            <TextInput
-              type="number"
-              inputMode="numeric"
-              min="0"
-              step="1"
-              value={stockQuantity}
-              onChange={(e) => setStockQuantity(e.target.value)}
-              placeholder="Ex.: 5 (ou deixe vazio)"
-            />
-          </FormField>
+          {/* Controle opcional por tamanho (quantidade ou marcação rápida de esgotado) */}
+          {sizes.length > 0 && (
+            <div className="rounded-xl bg-zinc-950 border border-zinc-800/90 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-zinc-200">
+                    Estoque / Esgotado por tamanho
+                  </p>
+                  <p className="text-[11px] text-zinc-500 leading-tight">
+                    Opcional — marque tamanhos esgotados (0) ou informe quantidades
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPerSizeStock((prev) => !prev)}
+                  className="shrink-0 min-h-[36px] px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200 touch-manipulation"
+                >
+                  {showPerSizeStock ? 'Ocultar' : 'Configurar'}
+                </button>
+              </div>
+
+              {showPerSizeStock && (
+                <div className="space-y-2 pt-1 border-t border-zinc-800/80">
+                  {sizes.map((size) => {
+                    const rawQty = sizeStockInputs[size] ?? '';
+                    const isSoldOut = String(rawQty).trim() === '0';
+                    return (
+                      <div
+                        key={size}
+                        className="flex items-center justify-between gap-2 bg-zinc-900/60 border border-zinc-800/80 rounded-xl px-2.5 py-2"
+                      >
+                        <span
+                          className={`w-10 text-center text-xs font-extrabold rounded-lg py-1 border shrink-0 ${
+                            isSoldOut
+                              ? 'bg-amber-950/40 border-amber-500/40 text-amber-300 line-through'
+                              : 'bg-zinc-950 border-zinc-700 text-white'
+                          }`}
+                        >
+                          {size}
+                        </span>
+
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="0"
+                          step="1"
+                          value={rawQty}
+                          onChange={(e) => handleSizeStockChange(size, e.target.value)}
+                          placeholder="Sem limite"
+                          aria-label={`Estoque do tamanho ${size}`}
+                          className="flex-1 min-w-0 h-10 rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-accent/70 tabular-nums"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSizeSoldOut(size)}
+                          className={`shrink-0 min-h-[40px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95 transition-all touch-manipulation ${
+                            isSoldOut
+                              ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                              : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-700 text-zinc-300'
+                          }`}
+                        >
+                          <Ban size={12} />
+                          <span>{isSoldOut ? 'Esgotado' : 'Esgotar'}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {totalStockFromSizes !== null && (
+                    <p className="text-[11px] text-zinc-400 text-right tabular-nums">
+                      Total somado por tamanho: <b className="text-white">{totalStockFromSizes}</b> un.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {totalStockFromSizes === null && (
+            <FormField
+              label="Quantidade em estoque geral (opcional)"
+              hint="Deixe em branco caso trabalhe sob encomenda ou sem controle unitário"
+            >
+              <TextInput
+                type="number"
+                inputMode="numeric"
+                min="0"
+                step="1"
+                value={stockQuantity}
+                onChange={(e) => setStockQuantity(e.target.value)}
+                placeholder="Ex.: 5 (ou deixe vazio)"
+              />
+            </FormField>
+          )}
         </div>
 
         {/* 7. Descrição curta (opcional) */}
@@ -544,7 +784,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
         <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-white">Exibição na loja</p>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-zinc-400 leading-snug">
               {isActive
                 ? 'Ativa na Loja — visível imediatamente na jm-barberclub-store'
                 : 'Oculta (Esgotada) — não aparece para os clientes'}
@@ -555,7 +795,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
             role="switch"
             aria-checked={isActive}
             onClick={() => setIsActive((prev) => !prev)}
-            className={`shrink-0 min-h-[36px] px-3 rounded-xl border text-xs font-bold transition-all active:scale-95 touch-manipulation ${
+            className={`shrink-0 min-h-[40px] px-3 rounded-xl border text-xs font-bold transition-all active:scale-95 touch-manipulation ${
               isActive
                 ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                 : 'bg-zinc-900 border-zinc-700 text-zinc-400'
@@ -575,6 +815,8 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
               </span>
             ) : isEditing ? (
               'Salvar alterações'
+            ) : isDuplicating ? (
+              'Salvar cópia na loja'
             ) : (
               'Cadastrar camisa na loja'
             )}
@@ -611,7 +853,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
                       type="button"
                       disabled={saving}
                       onClick={() => setConfirmingDelete(false)}
-                      className="min-h-[42px] rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold"
+                      className="min-h-[44px] rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold"
                     >
                       Voltar
                     </button>
@@ -619,7 +861,7 @@ export default function JerseyFormSheet({ open, onClose, jersey = null, onSaved 
                       type="button"
                       disabled={saving}
                       onClick={handleConfirmDelete}
-                      className="min-h-[42px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold"
+                      className="min-h-[44px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold"
                     >
                       Confirmar exclusão
                     </button>

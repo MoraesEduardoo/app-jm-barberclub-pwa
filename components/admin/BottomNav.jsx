@@ -48,14 +48,17 @@ export default function BottomNav() {
         // ignora caso prefetch não esteja disponível
       }
     });
-    ['/admin/servicos', '/admin/camisas', '/admin/equipe', '/admin/cancelados'].forEach((route) => {
+    const extraRoutes = isLeadership
+      ? ['/admin/servicos', '/admin/camisas', '/admin/equipe', '/admin/cancelados']
+      : ['/admin/servicos', '/admin/equipe', '/admin/cancelados'];
+    extraRoutes.forEach((route) => {
       try {
         router.prefetch(route);
       } catch {
         // ignora
       }
     });
-  }, [router]);
+  }, [router, isLeadership]);
 
   const handleWarmupInteraction = () => {
     if (!barber?.id) return;
@@ -153,9 +156,9 @@ export default function BottomNav() {
   };
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] pt-2 select-none">
+    <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none px-2.5 sm:px-3.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] pt-2 select-none">
       <nav
-        className="pointer-events-auto mx-auto max-w-md rounded-full bg-zinc-950/90 backdrop-blur-md border border-zinc-900 shadow-2xl px-2 py-1"
+        className="pointer-events-auto mx-auto max-w-md rounded-full bg-zinc-950/90 backdrop-blur-md border border-zinc-900 shadow-2xl px-1.5 sm:px-2 py-1"
         role="navigation"
         aria-label="Navegação principal do painel"
       >

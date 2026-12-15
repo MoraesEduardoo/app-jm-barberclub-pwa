@@ -1,13 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Check,
+  Copy,
   Crown,
+  ExternalLink,
   Eye,
   EyeOff,
   GripVertical,
@@ -32,13 +35,16 @@ import {
 import {
   DEFAULT_PIX_DISCOUNT_PERCENT,
   JERSEY_LINE_KEYS,
+  STORE_PUBLIC_URL,
   calculatePixPrice,
   formatBRL,
   getJerseyLineMeta,
+  mergeAllConfiguredSizes,
+  normalizeSizeStock,
 } from '@/lib/constants/jerseys';
 import { cacheKeys, getCache, setCache } from '@/lib/admin-cache';
 import { useBarber } from '@/lib/barber-context';
-import { PERMISSION_KEYS, isChefe, isLeadership } from '@/lib/auth';
+import { isChefe, isLeadership } from '@/lib/auth';
 import { toast } from '@/lib/toast';
 import JerseyFormSheet from '@/components/admin/JerseyFormSheet';
 
@@ -54,12 +60,12 @@ function JerseyCardContent({
   jersey,
   index,
   total,
-  canManage,
   canReorder,
   dragControls,
   busyId,
   confirmDeleteId,
   onEdit,
+  onDuplicate,
   onToggleActive,
   onMove,
   onRequestDelete,
@@ -68,9 +74,13 @@ function JerseyCardContent({
 }) {
   const lineMeta = getJerseyLineMeta(jersey.line);
   const isPremium = jersey.line === JERSEY_LINE_KEYS.PREMIUM;
+  const pixDiscountPercent = Number(
+    jersey.pix_discount_percent ?? DEFAULT_PIX_DISCOUNT_PERCENT
+  );
   const pixPrice =
-    jersey.pix_price ??
-    calculatePixPrice(jersey.price, jersey.pix_discount_percent ?? DEFAULT_PIX_DISCOUNT_PERCENT);
+    jersey.pix_price ?? calculatePixPrice(jersey.price, pixDiscountPercent);
+  const sizeStock = normalizeSizeStock(jersey.size_stock);
+  const displaySizes = mergeAllConfiguredSizes(jersey.all_sizes || jersey.sizes, sizeStock);
   const isBusy = busyId === jersey.id;
   const isConfirmingDelete = confirmDeleteId === jersey.id;
 
@@ -79,25 +89,25 @@ function JerseyCardContent({
       className={`rounded-2xl border p-3.5 transition-all ${
         jersey.is_active
           ? 'bg-surface border-zinc-800/90'
-          : 'bg-zinc-950/70 border-zinc-800/50 opacity-80'
+          : 'bg-zinc-950/70 border-zinc-800/50 opacity-85'
       }`}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2.5 sm:gap-3">
         {/* Handle de arraste (quando em modo reordenação) */}
-        {canManage && canReorder && dragControls && (
+        {canReorder && dragControls && (
           <button
             type="button"
             onPointerDown={(e) => dragControls.start(e)}
             aria-label="Arrastar para reordenar"
             title="Arraste para reordenar"
-            className="mt-1 h-9 w-7 shrink-0 rounded-lg flex items-center justify-center text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing touch-none"
+            className="mt-1 h-10 w-7 shrink-0 rounded-lg flex items-center justify-center text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing touch-none"
           >
             <GripVertical size={16} />
           </button>
         )}
 
         {/* Miniatura da Foto */}
-        <div className="relative h-20 w-20 sm:h-22 sm:w-22 rounded-xl bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
+        <div className="relative h-20 w-20 rounded-xl bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
           {jersey.image_url ? (
             <img
               src={jersey.image_url}
@@ -110,7 +120,7 @@ function JerseyCardContent({
             <Shirt size={24} className="text-zinc-600" />
           )}
           {!jersey.is_active && (
-            <span className="absolute inset-x-0 bottom-0 bg-black/80 text-[9px] font-bold uppercase tracking-wider text-zinc-300 text-center py-0.5">
+            <span className="absolute inset-x-0 bottom-0 bg-black/85 text-[9px] font-bold uppercase tracking-wider text-zinc-300 text-center py-0.5">
               Oculta
             </span>
           )}
@@ -157,136 +167,155 @@ function JerseyCardContent({
             </p>
           )}
 
-          {/* Preço normal + 5% OFF no PIX */}
+          {/* Preço normal + desconto PIX configurável */}
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 pt-0.5">
             <span className="text-sm font-extrabold text-white tabular-nums">
               {formatBRL(jersey.price)}
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 tabular-nums">
-              <Sparkles size={11} className="shrink-0" />
-              PIX 5% OFF: {formatBRL(pixPrice)}
-            </span>
+            {pixDiscountPercent > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 tabular-nums">
+                <Sparkles size={11} className="shrink-0" />
+                PIX {String(pixDiscountPercent).replace('.', ',')}% OFF: {formatBRL(pixPrice)}
+              </span>
+            )}
           </div>
 
-          {/* Tamanhos ativos */}
-          {Array.isArray(jersey.sizes) && jersey.sizes.length > 0 && (
+          {/* Tamanhos ativos e eventuais esgotados */}
+          {displaySizes.length > 0 && (
             <div className="flex flex-wrap items-center gap-1 pt-0.5">
-              {jersey.sizes.map((size) => (
-                <span
-                  key={size}
-                  className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] font-bold text-zinc-200"
-                >
-                  {size}
-                </span>
-              ))}
+              {displaySizes.map((size) => {
+                const qty = sizeStock[size];
+                const isSoldOut = qty === 0;
+                return (
+                  <span
+                    key={size}
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-bold tabular-nums ${
+                      isSoldOut
+                        ? 'bg-amber-950/30 border-amber-500/40 text-amber-300 line-through'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-200'
+                    }`}
+                  >
+                    {size}
+                    {qty !== undefined && qty > 0 ? `: ${qty}` : isSoldOut ? ' · Esg.' : ''}
+                  </span>
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
-      {/* Barra de ações rápidas */}
-      {canManage && (
-        <div className="mt-3 pt-2.5 border-t border-zinc-800/70">
-          {!isConfirmingDelete ? (
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onEdit(jersey)}
-                  className="min-h-[40px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all touch-manipulation"
-                >
-                  <Pencil size={13} />
-                  <span>Editar</span>
-                </button>
+      {/* Barra de ações rápidas (ergonômica em 360px+) */}
+      <div className="mt-3 pt-2.5 border-t border-zinc-800/70">
+        {!isConfirmingDelete ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onEdit(jersey)}
+                className="min-h-[42px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all touch-manipulation"
+              >
+                <Pencil size={13} />
+                <span>Editar</span>
+              </button>
 
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onToggleActive(jersey)}
-                  className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all touch-manipulation ${
-                    jersey.is_active
-                      ? 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                      : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
-                  }`}
-                >
-                  {isBusy ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : jersey.is_active ? (
-                    <EyeOff size={13} />
-                  ) : (
-                    <Eye size={13} />
-                  )}
-                  <span>{jersey.is_active ? 'Ocultar' : 'Ativar'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onDuplicate(jersey)}
+                className="min-h-[42px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all touch-manipulation"
+              >
+                <Copy size={13} />
+                <span>Duplicar</span>
+              </button>
 
-              <div className="flex items-center gap-1.5">
-                {canReorder && total > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isBusy || index === 0}
-                      onClick={() => onMove(index, -1)}
-                      aria-label="Mover camisa para cima"
-                      title="Subir na ordem"
-                      className="h-10 w-10 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
-                    >
-                      <ArrowUp size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBusy || index === total - 1}
-                      onClick={() => onMove(index, 1)}
-                      aria-label="Mover camisa para baixo"
-                      title="Descer na ordem"
-                      className="h-10 w-10 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
-                    >
-                      <ArrowDown size={14} />
-                    </button>
-                  </>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onToggleActive(jersey)}
+                className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all touch-manipulation ${
+                  jersey.is_active
+                    ? 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                }`}
+              >
+                {isBusy ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : jersey.is_active ? (
+                  <EyeOff size={13} />
+                ) : (
+                  <Eye size={13} />
                 )}
+                <span>{jersey.is_active ? 'Ocultar' : 'Ativar'}</span>
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onRequestDelete(jersey.id)}
-                  aria-label="Excluir camisa"
-                  title="Excluir camisa"
-                  className="h-10 w-10 rounded-xl bg-red-950/25 hover:bg-red-950/50 border border-red-500/30 text-red-300 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
+            <div className="flex items-center gap-1.5 ml-auto">
+              {canReorder && total > 1 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isBusy || index === 0}
+                    onClick={() => onMove(index, -1)}
+                    aria-label="Mover camisa para cima"
+                    title="Subir na ordem"
+                    className="h-11 w-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy || index === total - 1}
+                    onClick={() => onMove(index, 1)}
+                    aria-label="Mover camisa para baixo"
+                    title="Descer na ordem"
+                    className="h-11 w-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onRequestDelete(jersey.id)}
+                aria-label="Excluir camisa"
+                title="Excluir camisa"
+                className="h-11 w-11 rounded-xl bg-red-950/25 hover:bg-red-950/50 border border-red-500/30 text-red-300 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
+              >
+                <Trash2 size={15} />
+              </button>
             </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-red-950/45 border border-red-500/45 px-3 py-2">
-              <span className="text-xs font-semibold text-red-200">
-                Excluir esta camisa?
-              </span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={onCancelDelete}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold"
-                >
-                  Não
-                </button>
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onConfirmDelete(jersey)}
-                  className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold inline-flex items-center gap-1"
-                >
-                  {isBusy && <Loader2 size={12} className="animate-spin" />}
-                  <span>Excluir</span>
-                </button>
-              </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-red-950/45 border border-red-500/45 px-3 py-2">
+            <span className="text-xs font-semibold text-red-200">
+              Excluir esta camisa?
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={onCancelDelete}
+                className="min-h-[40px] px-3 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold touch-manipulation"
+              >
+                Não
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onConfirmDelete(jersey)}
+                className="min-h-[40px] px-3.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold inline-flex items-center gap-1 touch-manipulation"
+              >
+                {isBusy && <Loader2 size={12} className="animate-spin" />}
+                <span>Excluir</span>
+              </button>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -314,15 +343,18 @@ function ReorderableJerseyItem(props) {
 }
 
 export default function CamisasPage() {
-  const { barber, can } = useBarber();
-  const canManage =
-    isChefe(barber) || isLeadership(barber) || can(PERMISSION_KEYS.MANAGE_SERVICES);
+  const { barber } = useBarber();
+  // Acesso estritamente restrito ao Matheus / Liderança (`isChefe` / `isLeadership`).
+  // Barbeiros comuns (como o William) não enxergam nem acessam este módulo.
+  const canAccessStore = isChefe(barber) || isLeadership(barber);
 
   const [jerseys, setJerseys] = useState(() => {
+    if (!canAccessStore) return [];
     const cached = getCache(STORE_JERSEYS_KEY);
     return Array.isArray(cached) ? cached : [];
   });
   const [loading, setLoading] = useState(() => {
+    if (!canAccessStore) return false;
     const cached = getCache(STORE_JERSEYS_KEY);
     return !(Array.isArray(cached) && cached.length > 0);
   });
@@ -333,45 +365,51 @@ export default function CamisasPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingJersey, setEditingJersey] = useState(null);
+  const [duplicatingJersey, setDuplicatingJersey] = useState(null);
 
   const [busyId, setBusyId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [saveOrderStatus, setSaveOrderStatus] = useState(null); // 'saving' | 'saved' | null
   const orderTimerRef = useRef(null);
 
-  const loadJerseys = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
-    setErrorMsg('');
-    setTableMissing(false);
-    try {
-      const res = await listStoreJerseys();
-      if (res?.tableMissing) {
-        setTableMissing(true);
-        setErrorMsg(res.error || 'Tabela store_jerseys pendente no Supabase.');
-        setJerseys([]);
-        return;
+  const loadJerseys = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!canAccessStore) return;
+      if (!silent) setLoading(true);
+      setErrorMsg('');
+      setTableMissing(false);
+      try {
+        const res = await listStoreJerseys();
+        if (res?.tableMissing) {
+          setTableMissing(true);
+          setErrorMsg(res.error || 'Tabela store_jerseys pendente no Supabase.');
+          setJerseys([]);
+          return;
+        }
+        if (res?.error) {
+          setErrorMsg(res.error);
+          return;
+        }
+        const next = Array.isArray(res?.items) ? res.items : [];
+        setJerseys(next);
+        setCache(STORE_JERSEYS_KEY, next);
+      } catch {
+        setErrorMsg('Falha de comunicação ao carregar o catálogo de camisas.');
+      } finally {
+        setLoading(false);
       }
-      if (res?.error) {
-        setErrorMsg(res.error);
-        return;
-      }
-      const next = Array.isArray(res?.items) ? res.items : [];
-      setJerseys(next);
-      setCache(STORE_JERSEYS_KEY, next);
-    } catch {
-      setErrorMsg('Falha de comunicação ao carregar o catálogo de camisas.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [canAccessStore]
+  );
 
   useEffect(() => {
+    if (!canAccessStore) return undefined;
     const cached = getCache(STORE_JERSEYS_KEY);
     loadJerseys({ silent: Array.isArray(cached) && cached.length > 0 });
     return () => {
       if (orderTimerRef.current) clearTimeout(orderTimerRef.current);
     };
-  }, [loadJerseys]);
+  }, [canAccessStore, loadJerseys]);
 
   const stats = useMemo(() => {
     let active = 0;
@@ -395,7 +433,7 @@ export default function CamisasPage() {
     });
   }, [jerseys, lineFilter, searchQuery]);
 
-  const canReorderNow = canManage && lineFilter === 'all' && !searchQuery.trim();
+  const canReorderNow = canAccessStore && lineFilter === 'all' && !searchQuery.trim();
 
   const persistOrder = useCallback(async (orderedList) => {
     setSaveOrderStatus('saving');
@@ -407,7 +445,8 @@ export default function CamisasPage() {
       return;
     }
     setSaveOrderStatus('saved');
-    orderTimerRef.current = setTimeout(() => setSaveOrderStatus(null), 2000);
+    toast.success('Ordem do catálogo salva!');
+    orderTimerRef.current = setTimeout(() => setSaveOrderStatus(null), 2200);
   }, []);
 
   function handleReorderDrag(nextList) {
@@ -470,6 +509,24 @@ export default function CamisasPage() {
     }
   }
 
+  function handleOpenNew() {
+    setEditingJersey(null);
+    setDuplicatingJersey(null);
+    setSheetOpen(true);
+  }
+
+  function handleOpenEdit(item) {
+    setDuplicatingJersey(null);
+    setEditingJersey(item);
+    setSheetOpen(true);
+  }
+
+  function handleOpenDuplicate(item) {
+    setEditingJersey(null);
+    setDuplicatingJersey(item);
+    setSheetOpen(true);
+  }
+
   function handleSaved(savedItem, mode) {
     setJerseys((prev) => {
       let next;
@@ -485,56 +542,86 @@ export default function CamisasPage() {
     });
   }
 
+  // Bloqueio explícito para barbeiros comuns (como o William)
+  if (!canAccessStore) {
+    return (
+      <div className="mx-auto max-w-md px-4 pt-12 pb-8">
+        <div className="rounded-2xl bg-surface border border-zinc-800 p-6 text-center space-y-4">
+          <div className="h-12 w-12 rounded-2xl bg-zinc-900 border border-zinc-800 text-zinc-400 flex items-center justify-center mx-auto">
+            <Lock size={22} />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-base font-bold text-white">Acesso restrito</h1>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              O gerenciamento do catálogo de camisas da loja é exclusivo da administração.
+            </p>
+          </div>
+          <Link
+            href="/admin/agenda"
+            className="min-h-[44px] w-full rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold inline-flex items-center justify-center active:scale-95 transition-all touch-manipulation"
+          >
+            Voltar para a Agenda
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-3.5 sm:px-4 pt-4 pb-8 space-y-4">
-      {/* Cabeçalho e Aviso de Isolamento Total */}
-      <div className="rounded-2xl bg-surface border border-zinc-800/90 p-4 space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="h-9 w-9 rounded-xl bg-accent/15 border border-accent/35 text-accent-light flex items-center justify-center shrink-0">
-                <Shirt size={18} />
-              </span>
-              <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-bold text-white leading-tight truncate">
-                  Catálogo de Camisas
-                </h1>
-                <p className="text-xs text-zinc-400 truncate">
-                  Vitrine oficial da loja jm-barberclub-store
-                </p>
-              </div>
+      {/* Cabeçalho e Ações Principais (responsivo em 360px+) */}
+      <div className="rounded-2xl bg-surface border border-zinc-800/90 p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-10 w-10 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 flex items-center justify-center shrink-0">
+              <Shirt size={19} />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold text-white leading-tight truncate">
+                Catálogo de Camisas
+              </h1>
+              <p className="text-xs text-zinc-400 truncate">
+                Loja jm-barberclub-store
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => loadJerseys({ silent: false })}
-              aria-label="Atualizar catálogo"
-              className="h-10 w-10 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
-            >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
+          <button
+            type="button"
+            onClick={() => loadJerseys({ silent: false })}
+            aria-label="Atualizar catálogo"
+            title="Atualizar catálogo"
+            className="h-11 w-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 flex items-center justify-center active:scale-95 transition-all touch-manipulation shrink-0"
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          </button>
+        </div>
 
-            {canManage && (
-              <button
-                type="button"
-                disabled={tableMissing}
-                onClick={() => {
-                  setEditingJersey(null);
-                  setSheetOpen(true);
-                }}
-                className="min-h-[40px] px-3.5 rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-red-900/30 active:scale-95 transition-all touch-manipulation disabled:opacity-45"
-              >
-                <Plus size={15} strokeWidth={2.6} />
-                <span>Nova Camisa</span>
-              </button>
-            )}
-          </div>
+        {/* Barra de CTAs principais: Ver Loja Online + Nova Camisa */}
+        <div className="grid grid-cols-2 gap-2">
+          <a
+            href={STORE_PUBLIC_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation text-center"
+          >
+            <ExternalLink size={14} className="text-amber-300 shrink-0" />
+            <span className="truncate">Ver Loja Online</span>
+          </a>
+
+          <button
+            type="button"
+            disabled={tableMissing}
+            onClick={handleOpenNew}
+            className="min-h-[44px] px-3 rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md shadow-red-900/30 active:scale-95 transition-all touch-manipulation disabled:opacity-45 text-center"
+          >
+            <Plus size={15} strokeWidth={2.6} className="shrink-0" />
+            <span className="truncate">Nova Camisa</span>
+          </button>
         </div>
 
         {/* Faixa de isolamento */}
-        <div className="flex items-center gap-2 rounded-xl bg-zinc-950 border border-zinc-800/80 px-3 py-2 text-[11px] text-zinc-400">
+        <div className="flex items-center gap-2 rounded-xl bg-zinc-950 border border-zinc-800/80 px-3 py-2 text-[11px] text-zinc-400 leading-snug">
           <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
           <span>
             Módulo 100% independente — camisas não entram em comissões, repasses ou caixa dos barbeiros.
@@ -542,27 +629,27 @@ export default function CamisasPage() {
         </div>
 
         {/* Resumo numérico */}
-        <div className="grid grid-cols-4 gap-2">
-          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-2.5 py-2 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-1.5 py-2 text-center">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold truncate">
               Total
             </p>
             <p className="text-base font-extrabold text-white tabular-nums">{stats.total}</p>
           </div>
-          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-2.5 py-2 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">
+          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-1.5 py-2 text-center">
+            <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold truncate">
               Ativas
             </p>
             <p className="text-base font-extrabold text-emerald-300 tabular-nums">{stats.active}</p>
           </div>
-          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-2.5 py-2 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-amber-400 font-semibold">
+          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-1.5 py-2 text-center">
+            <p className="text-[10px] uppercase tracking-wider text-amber-400 font-semibold truncate">
               Premium
             </p>
             <p className="text-base font-extrabold text-amber-300 tabular-nums">{stats.premium}</p>
           </div>
-          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-2.5 py-2 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-blue-400 font-semibold">
+          <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 px-1.5 py-2 text-center">
+            <p className="text-[10px] uppercase tracking-wider text-blue-400 font-semibold truncate">
               Básica
             </p>
             <p className="text-base font-extrabold text-blue-300 tabular-nums">{stats.basic}</p>
@@ -570,23 +657,15 @@ export default function CamisasPage() {
         </div>
       </div>
 
-      {/* Aviso de leitura apenas caso barbeiro comum acesse */}
-      {!canManage && (
-        <div className="rounded-2xl bg-zinc-950 border border-zinc-800 px-3.5 py-3 flex items-center gap-2.5 text-xs text-zinc-400">
-          <Lock size={15} className="text-zinc-500 shrink-0" />
-          <span>Você está visualizando o catálogo em modo leitura. Edições são restritas à liderança.</span>
-        </div>
-      )}
-
       {/* Erro ou alerta de migration pendente */}
       {errorMsg && (
         <div className="rounded-2xl bg-amber-950/35 border border-amber-500/40 p-3.5 flex items-start gap-2.5 text-xs text-amber-200 leading-snug">
           <AlertTriangle size={16} className="text-amber-400 shrink-0 mt-0.5" />
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <p className="font-semibold text-amber-100">{errorMsg}</p>
             {tableMissing && (
-              <p className="text-[11px] text-amber-200/80">
-                Rode o arquivo <code className="font-mono">supabase/migrations/33_store_jerseys_catalog.sql</code> no SQL Editor do Supabase e toque em Atualizar.
+              <p className="text-[11px] text-amber-200/80 break-words">
+                Rode <code className="font-mono">supabase/migrations/33_store_jerseys_catalog.sql</code> e <code className="font-mono">34_store_jerseys_size_stock.sql</code> no SQL Editor do Supabase e toque em Atualizar.
               </p>
             )}
           </div>
@@ -603,7 +682,7 @@ export default function CamisasPage() {
                 key={f.key}
                 type="button"
                 onClick={() => setLineFilter(f.key)}
-                className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold transition-all active:scale-95 touch-manipulation ${
+                className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-semibold transition-all active:scale-95 touch-manipulation ${
                   active
                     ? 'bg-white text-black border-white'
                     : 'bg-surface border-zinc-800 text-zinc-300 hover:border-zinc-700'
@@ -630,19 +709,19 @@ export default function CamisasPage() {
         </div>
 
         {canReorderNow && jerseys.length > 1 && (
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 px-1">
             <span className="inline-flex items-center gap-1.5">
-              <ArrowUpDown size={12} />
-              Arraste pelo ícone ou use as setas para definir a ordem na loja
+              <ArrowUpDown size={12} className="shrink-0" />
+              <span>Arraste ou use as setas para definir a ordem na loja</span>
             </span>
             {saveOrderStatus === 'saving' && (
-              <span className="inline-flex items-center gap-1 text-zinc-300">
+              <span className="inline-flex items-center gap-1 text-zinc-300 shrink-0">
                 <Loader2 size={11} className="animate-spin" />
-                Salvando ordem…
+                Salvando…
               </span>
             )}
             {saveOrderStatus === 'saved' && (
-              <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+              <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold shrink-0">
                 <Check size={12} />
                 Ordem salva
               </span>
@@ -674,13 +753,10 @@ export default function CamisasPage() {
                 : 'Tente alterar o filtro de linha ou limpar a busca.'}
             </p>
           </div>
-          {canManage && jerseys.length === 0 && !tableMissing && (
+          {jerseys.length === 0 && !tableMissing && (
             <button
               type="button"
-              onClick={() => {
-                setEditingJersey(null);
-                setSheetOpen(true);
-              }}
+              onClick={handleOpenNew}
               className="min-h-[44px] px-4 rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all touch-manipulation"
             >
               <Plus size={15} />
@@ -701,14 +777,11 @@ export default function CamisasPage() {
               jersey={jersey}
               index={idx}
               total={jerseys.length}
-              canManage={canManage}
               canReorder={true}
               busyId={busyId}
               confirmDeleteId={confirmDeleteId}
-              onEdit={(item) => {
-                setEditingJersey(item);
-                setSheetOpen(true);
-              }}
+              onEdit={handleOpenEdit}
+              onDuplicate={handleOpenDuplicate}
               onToggleActive={handleToggleActive}
               onMove={handleMoveItem}
               onRequestDelete={(id) => setConfirmDeleteId(id)}
@@ -725,14 +798,11 @@ export default function CamisasPage() {
               jersey={jersey}
               index={idx}
               total={filteredJerseys.length}
-              canManage={canManage}
               canReorder={false}
               busyId={busyId}
               confirmDeleteId={confirmDeleteId}
-              onEdit={(item) => {
-                setEditingJersey(item);
-                setSheetOpen(true);
-              }}
+              onEdit={handleOpenEdit}
+              onDuplicate={handleOpenDuplicate}
               onToggleActive={handleToggleActive}
               onMove={handleMoveItem}
               onRequestDelete={(id) => setConfirmDeleteId(id)}
@@ -743,14 +813,16 @@ export default function CamisasPage() {
         </div>
       )}
 
-      {/* Modal de Cadastro / Edição */}
+      {/* Modal de Cadastro / Edição / Duplicação */}
       <JerseyFormSheet
         open={sheetOpen}
         onClose={() => {
           setSheetOpen(false);
           setEditingJersey(null);
+          setDuplicatingJersey(null);
         }}
         jersey={editingJersey}
+        duplicateFrom={duplicatingJersey}
         onSaved={handleSaved}
       />
     </div>
