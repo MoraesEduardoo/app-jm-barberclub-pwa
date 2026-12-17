@@ -1,15 +1,15 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { Reorder, useDragControls } from 'framer-motion';
 import {
   Plus,
   Lock,
   ShieldCheck,
   SlidersHorizontal,
   Users2,
-  ArrowUp,
-  ArrowDown,
+  GripVertical,
   ArrowUpDown,
   Loader2,
 } from 'lucide-react';
@@ -21,6 +21,82 @@ import TeamMemberCard from '@/components/admin/TeamMemberCard';
 import AddMemberSheet from '@/components/admin/AddMemberSheet';
 import BarberPermissionsSheet from '@/components/admin/BarberPermissionsSheet';
 
+function ReorderableBarberOrderRow({
+  member,
+  index,
+  disabled,
+  isDragging,
+  onDragStart,
+  onDragEnd,
+}) {
+  const dragControls = useDragControls();
+
+  return (
+    <Reorder.Item
+      value={member}
+      id={member.id}
+      dragListener={false}
+      dragControls={dragControls}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      whileDrag={{
+        scale: 1.02,
+        boxShadow: '0 18px 28px -8px rgba(0, 0, 0, 0.78)',
+        zIndex: 40,
+      }}
+      transition={{ duration: 0.16 }}
+      className="relative select-none list-none touch-pan-y"
+      style={{ touchAction: 'pan-y' }}
+    >
+      <div
+        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition-colors ${
+          isDragging
+            ? 'bg-zinc-900 border-accent/70 ring-1 ring-accent/35'
+            : 'bg-zinc-950/90 border-zinc-800/85 hover:border-zinc-700/90'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className={`h-7 w-7 rounded-lg border text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${
+              index === 0
+                ? 'bg-accent/15 border-accent/45 text-accent-light'
+                : 'bg-zinc-900 border-zinc-700/80 text-white'
+            }`}
+          >
+            {index + 1}º
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-semibold text-white truncate leading-tight">
+              {member.name}
+            </p>
+            <p className="text-[10px] text-zinc-500 truncate">
+              {member.role === 'admin'
+                ? 'Chefe'
+                : member.role === 'manager'
+                ? 'Gerente'
+                : 'Barbeiro'}
+              {member.active === false ? ' · Inativo' : ''}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={disabled}
+          onPointerDown={(e) => {
+            if (!disabled) dragControls.start(e);
+          }}
+          aria-label={`Segure e arraste ${member.name} para reordenar`}
+          title="Segure e arraste para reordenar"
+          className="min-h-[44px] min-w-[44px] rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-zinc-100 disabled:opacity-40 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing active:scale-95 transition-all shrink-0"
+        >
+          <GripVertical size={18} />
+        </button>
+      </div>
+    </Reorder.Item>
+  );
+}
+
 export default function EquipePage() {
   const { isChefe, team, setTeam, refreshTeam } = useBarber();
   const [loading, setLoading] = useState(() =>
@@ -29,6 +105,10 @@ export default function EquipePage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [permissionsTarget, setPermissionsTarget] = useState(null);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [draftOrder, setDraftOrder] = useState(null);
+  const [draggingId, setDraggingId] = useState(null);
+  const dragStartIdsRef = useRef(null);
+  const latestOrderRef = useRef(null);
 
   const load = useCallback(
     async ({ silent = false, force = false } = {}) => {
@@ -104,42 +184,79 @@ export default function EquipePage() {
     return { teamBarbers: barbersList, chiefMembers: chiefsList };
   }, [orderedTeam]);
 
-  const handleMoveMember = useCallback(
-    async (index, direction) => {
+  const displayOrderedTeam = draftOrder ?? orderedTeam;
+
+  const handleOrderDragStart = useCallback(
+    (memberId) => {
       if (!isChefe || savingOrder) return;
-      const targetIndex = index + direction;
-      if (targetIndex < 0 || targetIndex >= orderedTeam.length) return;
-
-      const previousTeam = team;
-      const nextOrdered = [...orderedTeam];
-      const [moved] = nextOrdered.splice(index, 1);
-      nextOrdered.splice(targetIndex, 0, moved);
-
-      const withOrder = nextOrdered.map((member, idx) => ({
-        ...member,
-        display_order: idx + 1,
-      }));
-      setTeam(withOrder);
-      setSavingOrder(true);
-
-      try {
-        const res = await reorderTeamMembers(withOrder.map((m) => m.id));
-        if (res?.warning) {
-          toast.warning(res.warning);
-        } else {
-          toast.success('Ordem de exibição atualizada no painel e no chatbot!');
-        }
-        await load({ silent: true, force: true });
-      } catch (err) {
-        console.error('[EquipePage] Erro ao reordenar profissionais:', err);
-        setTeam(previousTeam);
-        toast.error(err?.message || 'Não foi possível salvar a ordem dos profissionais.');
-      } finally {
-        setSavingOrder(false);
-      }
+      const baseList = draftOrder ?? orderedTeam;
+      setDraggingId(memberId);
+      setDraftOrder(baseList);
+      dragStartIdsRef.current = baseList.map((m) => String(m.id));
+      latestOrderRef.current = baseList;
     },
-    [isChefe, savingOrder, orderedTeam, team, setTeam, load]
+    [isChefe, savingOrder, draftOrder, orderedTeam]
   );
+
+  const handleOrderReorder = useCallback(
+    (nextOrdered) => {
+      if (!isChefe || savingOrder) return;
+      setDraftOrder(nextOrdered);
+      latestOrderRef.current = nextOrdered;
+    },
+    [isChefe, savingOrder]
+  );
+
+  const handleOrderDragEnd = useCallback(async () => {
+    setDraggingId(null);
+    if (!isChefe || savingOrder) {
+      setDraftOrder(null);
+      return;
+    }
+
+    const startIds = dragStartIdsRef.current;
+    const nextOrdered = latestOrderRef.current;
+    dragStartIdsRef.current = null;
+    latestOrderRef.current = null;
+
+    if (!Array.isArray(startIds) || !Array.isArray(nextOrdered) || nextOrdered.length !== startIds.length) {
+      setDraftOrder(null);
+      return;
+    }
+
+    const nextIds = nextOrdered.map((m) => String(m.id));
+    const changed = nextIds.some((id, idx) => id !== startIds[idx]);
+    if (!changed) {
+      setDraftOrder(null);
+      return;
+    }
+
+    const previousTeam = team;
+    const withOrder = nextOrdered.map((member, idx) => ({
+      ...member,
+      display_order: idx + 1,
+    }));
+
+    setTeam(withOrder);
+    setDraftOrder(null);
+    setSavingOrder(true);
+
+    try {
+      const res = await reorderTeamMembers(withOrder.map((m) => m.id));
+      if (res?.warning) {
+        toast.warning(res.warning);
+      } else {
+        toast.success('Ordem de exibição atualizada no painel e no chatbot!');
+      }
+      await load({ silent: true, force: true });
+    } catch (err) {
+      console.error('[EquipePage] Erro ao reordenar profissionais:', err);
+      setTeam(previousTeam);
+      toast.error(err?.message || 'Não foi possível salvar a ordem dos profissionais.');
+    } finally {
+      setSavingOrder(false);
+    }
+  }, [isChefe, savingOrder, team, setTeam, load]);
 
   // Bloqueio explícito para qualquer perfil que não seja Chefe (Matheus)
   if (!isChefe) {
@@ -211,10 +328,10 @@ export default function EquipePage() {
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Controle de Ordem de Exibição (1º, 2º, 3º...) — reflete no Chatbot e no Painel */}
-          {orderedTeam.length > 1 && (
+          {/* Controle de Ordem de Exibição (1º, 2º, 3º...) — segure e arraste para reordenar */}
+          {displayOrderedTeam.length > 1 && (
             <section className="rounded-2xl bg-surface border border-zinc-800/90 p-3.5 sm:p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <div className="flex items-center gap-2 min-w-0">
                   <ArrowUpDown size={14} className="text-accent-light shrink-0" />
                   <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-200 truncate">
@@ -226,63 +343,35 @@ export default function EquipePage() {
                     <Loader2 size={12} className="animate-spin" />
                     Salvando…
                   </span>
+                ) : draggingId ? (
+                  <span className="text-[10.5px] font-medium text-accent-light shrink-0">
+                    Solte para salvar
+                  </span>
                 ) : (
                   <span className="text-[10.5px] text-zinc-500 shrink-0">
-                    1º aparece primeiro
+                    Segure e arraste para reordenar
                   </span>
                 )}
               </div>
 
-              <div className="space-y-1.5">
-                {orderedTeam.map((member, idx) => (
-                  <div
+              <Reorder.Group
+                axis="y"
+                values={displayOrderedTeam}
+                onReorder={handleOrderReorder}
+                className="space-y-1.5 m-0 p-0"
+              >
+                {displayOrderedTeam.map((member, idx) => (
+                  <ReorderableBarberOrderRow
                     key={member.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-zinc-950/90 border border-zinc-800/85 px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="h-7 w-7 rounded-lg bg-zinc-900 border border-zinc-700/80 text-xs font-bold text-white flex items-center justify-center shrink-0">
-                        {idx + 1}º
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-semibold text-white truncate leading-tight">
-                          {member.name}
-                        </p>
-                        <p className="text-[10px] text-zinc-500 truncate">
-                          {member.role === 'admin'
-                            ? 'Chefe'
-                            : member.role === 'manager'
-                            ? 'Gerente'
-                            : 'Barbeiro'}
-                          {member.active === false ? ' · Inativo' : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={savingOrder || idx === 0}
-                        onClick={() => handleMoveMember(idx, -1)}
-                        aria-label={`Subir ${member.name} na ordem`}
-                        title="Subir posição"
-                        className="h-11 w-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
-                      >
-                        <ArrowUp size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingOrder || idx === orderedTeam.length - 1}
-                        onClick={() => handleMoveMember(idx, 1)}
-                        aria-label={`Descer ${member.name} na ordem`}
-                        title="Descer posição"
-                        className="h-11 w-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
-                      >
-                        <ArrowDown size={15} />
-                      </button>
-                    </div>
-                  </div>
+                    member={member}
+                    index={idx}
+                    disabled={savingOrder}
+                    isDragging={String(draggingId) === String(member.id)}
+                    onDragStart={() => handleOrderDragStart(member.id)}
+                    onDragEnd={handleOrderDragEnd}
+                  />
                 ))}
-              </div>
+              </Reorder.Group>
             </section>
           )}
 
