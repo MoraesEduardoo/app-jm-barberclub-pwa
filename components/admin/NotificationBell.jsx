@@ -198,9 +198,12 @@ function PushDeviceStatusSection({
   isSubscribed,
   pushStatus,
   busy,
+  testing,
   feedbackError,
+  feedbackSuccess,
   onSubscribe,
   onUnsubscribe,
+  onTestPush,
 }) {
   return (
     <div className="bg-surface border border-zinc-800 rounded-2xl p-4 space-y-3">
@@ -259,21 +262,35 @@ function PushDeviceStatusSection({
         </div>
       )}
 
+      {feedbackSuccess && (
+        <div className="flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 rounded-xl px-3 py-2 text-xs">
+          <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+          <span className="leading-relaxed">{feedbackSuccess}</span>
+        </div>
+      )}
+
       <div className="pt-1">
         {isSubscribed ? (
-          <button
-            type="button"
-            onClick={onUnsubscribe}
-            disabled={busy}
-            className="w-full flex items-center justify-center gap-2 h-11 rounded-xl bg-elevated hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 hover:text-white text-xs font-semibold active:bg-zinc-900 transition-all touch-manipulation disabled:opacity-50"
-          >
-            {busy ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <BellOff size={14} />
-            )}
-            <span>Desativar notificações</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onTestPush}
+              disabled={busy || testing}
+              className="flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-white text-xs font-semibold active:scale-95 transition-all touch-manipulation disabled:opacity-50"
+            >
+              {testing ? <Loader2 size={14} className="animate-spin" /> : <BellRing size={14} />}
+              <span>Testar push</span>
+            </button>
+            <button
+              type="button"
+              onClick={onUnsubscribe}
+              disabled={busy || testing}
+              className="flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-xl bg-elevated hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 hover:text-white text-xs font-semibold active:bg-zinc-900 transition-all touch-manipulation disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <BellOff size={14} />}
+              <span>Desativar</span>
+            </button>
+          </div>
         ) : pushStatus === 'denied' ? (
           <div className="w-full flex items-center justify-center p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 text-zinc-400 text-xs text-center">
             Permissão bloqueada no navegador. Abra as configurações do site e altere Notificações para &quot;Permitir&quot;.
@@ -312,7 +329,7 @@ const NOTIFICATION_CATEGORIES = [
 /**
  * Componente dedicado para o Feed de Notificações do Sistema separado por categorias.
  */
-function SystemNotificationsFeedSection({ notifications = [] }) {
+function SystemNotificationsFeedSection({ notifications = [], loading = false, onRefresh }) {
   const [category, setCategory] = useState('all');
 
   const filtered =
@@ -326,6 +343,18 @@ function SystemNotificationsFeedSection({ notifications = [] }) {
         <h4 className="text-zinc-400 text-xs font-semibold uppercase tracking-wider">
           Notificações do Sistema ({filtered.length})
         </h4>
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            aria-label="Atualizar notificações"
+            className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 disabled:opacity-50 touch-manipulation transition-all"
+          >
+            <RefreshCcw size={12} className={loading ? 'animate-spin' : ''} />
+            <span>Atualizar</span>
+          </button>
+        )}
       </div>
 
       {/* Filtros de Secção de Notificações */}
@@ -396,12 +425,14 @@ function SystemNotificationsFeedSection({ notifications = [] }) {
  */
 export default function NotificationBell() {
   const { barber } = useBarber();
-  const { notifications, unreadCount, markAllRead } = useNotifications();
+  const { notifications, unreadCount, loading, refreshNotifications, markAllRead } = useNotifications();
 
   const [open, setOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState('checking'); // checking | subscribed | unsubscribed | denied | unsupported | error
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [feedbackError, setFeedbackError] = useState('');
+  const [feedbackSuccess, setFeedbackSuccess] = useState('');
 
   // Sincroniza o estado de inscrição Push
   const checkPushSubscription = useCallback(async () => {
@@ -479,6 +510,7 @@ export default function NotificationBell() {
 
     setBusy(true);
     setFeedbackError('');
+    setFeedbackSuccess('');
 
     try {
       const permission = await Notification.requestPermission();
@@ -557,6 +589,7 @@ export default function NotificationBell() {
   async function handleUnsubscribe() {
     setBusy(true);
     setFeedbackError('');
+    setFeedbackSuccess('');
     try {
       const reg = await getReadyServiceWorkerRegistration();
       const subscription = await reg?.pushManager?.getSubscription();
@@ -580,6 +613,34 @@ export default function NotificationBell() {
     }
   }
 
+  async function handleTestPush() {
+    if (!barber?.id || testing || busy) return;
+    setTesting(true);
+    setFeedbackError('');
+    setFeedbackSuccess('');
+    try {
+      const response = await fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          barberId: barber.id,
+          title: 'JM Barberclub — Teste Push',
+          body: `Notificações funcionando neste aparelho para ${barber.name || 'sua conta'}!`,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.success) {
+        throw new Error(data?.error || data?.message || `Falha ao enviar teste (HTTP ${response.status}).`);
+      }
+      setFeedbackSuccess(data?.message || 'Teste enviado com sucesso!');
+    } catch (err) {
+      setFeedbackError(err?.message || 'Não foi possível enviar o push de teste.');
+    } finally {
+      setTesting(false);
+    }
+  }
+
   const isSubscribed = pushStatus === 'subscribed';
 
   return (
@@ -588,6 +649,8 @@ export default function NotificationBell() {
         type="button"
         onClick={() => {
           setOpen(true);
+          setFeedbackSuccess('');
+          refreshNotifications();
           markAllRead();
           checkPushSubscription();
         }}
@@ -624,12 +687,19 @@ export default function NotificationBell() {
             isSubscribed={isSubscribed}
             pushStatus={pushStatus}
             busy={busy}
+            testing={testing}
             feedbackError={feedbackError}
+            feedbackSuccess={feedbackSuccess}
             onSubscribe={handleSubscribe}
             onUnsubscribe={handleUnsubscribe}
+            onTestPush={handleTestPush}
           />
 
-          <SystemNotificationsFeedSection notifications={notifications} />
+          <SystemNotificationsFeedSection
+            notifications={notifications}
+            loading={loading}
+            onRefresh={refreshNotifications}
+          />
         </div>
       </BottomSheet>
     </>

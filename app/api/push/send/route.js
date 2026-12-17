@@ -113,6 +113,10 @@ export async function POST(request) {
       url: '/admin/agenda',
     });
 
+    let sent = 0;
+    let failed = 0;
+    let removed = 0;
+
     const notifications = subscriptions.map(async (sub) => {
       const pushSubscription = {
         endpoint: sub.endpoint,
@@ -121,17 +125,33 @@ export async function POST(request) {
 
       try {
         await webpush.sendNotification(pushSubscription, payload);
+        sent += 1;
       } catch (err) {
+        failed += 1;
         if (err.statusCode === 410 || err.statusCode === 404) {
+          removed += 1;
           await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
         } else {
-          console.error('Erro ao enviar push notification:', err);
+          console.error('[api/push/send] Erro ao enviar push notification:', {
+            statusCode: err?.statusCode || null,
+            message: err?.message || String(err),
+          });
         }
       }
     });
 
     await Promise.all(notifications);
-    return Response.json({ success: true, sentCount: subscriptions.length });
+    return Response.json({
+      success: sent > 0,
+      sent,
+      failed,
+      removed,
+      sentCount: sent,
+      message:
+        sent > 0
+          ? `Teste enviado para ${sent} dispositivo(s).`
+          : 'Nenhuma entrega confirmada. Reative as notificações neste dispositivo.',
+    });
   } catch (err) {
     console.error('[api/push/send] Erro inesperado:', err);
     return Response.json({ success: false, error: 'Erro interno ao enviar notificação.' }, { status: 500 });
