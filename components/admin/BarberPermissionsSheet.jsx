@@ -148,7 +148,7 @@ export default function BarberPermissionsSheet({ open, onClose, member, onSaved 
             >
               <p className="text-xs font-bold text-white">Barbeiro</p>
               <p className="text-[10.5px] text-zinc-400 mt-0.5 leading-tight">
-                Agenda própria, caixa pessoal, clientes e galeria
+                Agenda própria, caixa pessoal, conveniência, clientes e galeria
               </p>
             </button>
 

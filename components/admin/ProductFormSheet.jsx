@@ -14,7 +14,7 @@ import { compressImage } from '@/lib/image-compress';
 import { Upload, X, Package, Coffee, Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useBarber } from '@/lib/barber-context';
-import { isChefe } from '@/lib/auth';
+import { isChefe, PERMISSION_KEYS } from '@/lib/auth';
 import { isConvenienceProduct, isOwnerBarber } from '@/lib/commission';
 
 function sanitizeDecimalInput(raw) {
@@ -39,8 +39,11 @@ export default function ProductFormSheet({
   product,
   defaultCategory = 'barbearia', // 'barbearia' | 'conveniencia'
 }) {
-  const { barber } = useBarber();
-  const isChief = isChefe(barber) || isOwnerBarber(barber);
+  const { barber, can } = useBarber();
+  const canUseConvenience =
+    isChefe(barber) ||
+    isOwnerBarber(barber) ||
+    can(PERMISSION_KEYS.ACCESS_CONVENIENCE);
 
   const isEditing = Boolean(product && product.id);
   const fileInputRef = useRef(null);
@@ -62,7 +65,7 @@ export default function ProductFormSheet({
   );
   const [category, setCategory] = useState(() => {
     if (product && isConvenienceProduct(product)) return 'conveniencia';
-    return defaultCategory === 'conveniencia' && isChief ? 'conveniencia' : 'barbearia';
+    return defaultCategory === 'conveniencia' && canUseConvenience ? 'conveniencia' : 'barbearia';
   });
   const [isActive, setIsActive] = useState(
     product?.is_active !== undefined ? Boolean(product.is_active) : true
@@ -94,7 +97,7 @@ export default function ProductFormSheet({
             : '0'
         );
         setCategory(
-          isConvenienceProduct(product) && isChief ? 'conveniencia' : 'barbearia'
+          isConvenienceProduct(product) && canUseConvenience ? 'conveniencia' : 'barbearia'
         );
         setIsActive(product.is_active !== undefined ? Boolean(product.is_active) : true);
         setPreviewUrl(product.image_url || null);
@@ -104,7 +107,7 @@ export default function ProductFormSheet({
         setPrice('');
         setCostPrice('');
         setStockQuantity('10');
-        setCategory(defaultCategory === 'conveniencia' && isChief ? 'conveniencia' : 'barbearia');
+        setCategory(defaultCategory === 'conveniencia' && canUseConvenience ? 'conveniencia' : 'barbearia');
         setIsActive(true);
         setPreviewUrl(null);
       }
@@ -122,7 +125,7 @@ export default function ProductFormSheet({
       setIsPhotoRemoved(false);
       setError('');
     }
-  }, [open, product, defaultCategory, isChief]);
+  }, [open, product, defaultCategory, canUseConvenience]);
 
   async function handleFileSelect(e) {
     const file = e.target.files?.[0];
@@ -191,7 +194,7 @@ export default function ProductFormSheet({
       return;
     }
 
-    const isConv = isChief && category === 'conveniencia';
+    const isConv = canUseConvenience && category === 'conveniencia';
 
     setSaving(true);
     try {
@@ -254,7 +257,7 @@ export default function ProductFormSheet({
     }
   }
 
-  const isConvenience = isChief && category === 'conveniencia';
+  const isConvenience = canUseConvenience && category === 'conveniencia';
 
   return (
     <BottomSheet
@@ -272,7 +275,7 @@ export default function ProductFormSheet({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Seletor de Categoria (Exclusivo para o Barbeiro Chefe) */}
-        {isChief && (
+        {canUseConvenience && (
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-zinc-400">
               Tipo de Item

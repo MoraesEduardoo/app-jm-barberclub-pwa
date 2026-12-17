@@ -55,6 +55,8 @@ export default function BottomNav() {
     Boolean(isChefe) || can(PERMISSION_KEYS.MANAGE_SCHEDULE_BLOCKS);
   const canManageServices =
     Boolean(isChefe) || can(PERMISSION_KEYS.MANAGE_SERVICES);
+  const canViewCancellations =
+    Boolean(isChefe) || can(PERMISSION_KEYS.VIEW_CANCELLATIONS);
 
   const { leftTabs, rightTabs } = useMemo(() => {
     const rightCandidates = [];
@@ -76,10 +78,11 @@ export default function BottomNav() {
 
   // Faz prefetch proativo apenas das rotas permitidas para o barbeiro logado
   useEffect(() => {
-    const routesToPrefetch = ['/admin/agenda', '/admin/financeiro', '/admin/cancelados'];
+    const routesToPrefetch = ['/admin/agenda', '/admin/financeiro'];
     if (canAccessClients) routesToPrefetch.push('/admin/clientes');
     if (canManageSchedule) routesToPrefetch.push('/admin/expediente');
     if (canManageServices) routesToPrefetch.push('/admin/servicos');
+    if (canViewCancellations) routesToPrefetch.push('/admin/cancelados');
     if (isChefe) {
       routesToPrefetch.push('/admin/camisas', '/admin/equipe');
     }
@@ -97,6 +100,7 @@ export default function BottomNav() {
     canAccessClients,
     canManageSchedule,
     canManageServices,
+    canViewCancellations,
   ]);
 
   const isTabActive = (key, href) => {

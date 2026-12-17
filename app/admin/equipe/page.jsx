@@ -2,9 +2,21 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { Plus, Lock, ShieldCheck, SlidersHorizontal, Users2 } from 'lucide-react';
+import {
+  Plus,
+  Lock,
+  ShieldCheck,
+  SlidersHorizontal,
+  Users2,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+  Loader2,
+} from 'lucide-react';
 import { useBarber } from '@/lib/barber-context';
 import { cacheKeys, hasCache } from '@/lib/admin-cache';
+import { reorderTeamMembers } from '@/lib/actions/team';
+import { toast } from '@/lib/toast';
 import TeamMemberCard from '@/components/admin/TeamMemberCard';
 import AddMemberSheet from '@/components/admin/AddMemberSheet';
 import BarberPermissionsSheet from '@/components/admin/BarberPermissionsSheet';
@@ -16,6 +28,7 @@ export default function EquipePage() {
   );
   const [sheetOpen, setSheetOpen] = useState(false);
   const [permissionsTarget, setPermissionsTarget] = useState(null);
+  const [savingOrder, setSavingOrder] = useState(false);
 
   const load = useCallback(
     async ({ silent = false, force = false } = {}) => {
@@ -68,16 +81,65 @@ export default function EquipePage() {
     }
   }, [isChefe, load]);
 
+  // Lista ordenada completa para controle de exibição (1º, 2º, 3º...) no Chatbot e no Painel
+  const orderedTeam = useMemo(() => {
+    return [...(team || [])].sort((a, b) => {
+      const ordA = Number.isFinite(Number(a?.display_order)) ? Number(a.display_order) : 9999;
+      const ordB = Number.isFinite(Number(b?.display_order)) ? Number(b.display_order) : 9999;
+      if (ordA !== ordB) return ordA - ordB;
+      if (a.role === 'admin' && b.role !== 'admin') return -1;
+      if (b.role === 'admin' && a.role !== 'admin') return 1;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR');
+    });
+  }, [team]);
+
   // Destaca primeiro os barbeiros da equipe (ex.: William) e depois a administração (Chefe)
   const { teamBarbers, chiefMembers } = useMemo(() => {
     const barbersList = [];
     const chiefsList = [];
-    for (const m of team || []) {
+    for (const m of orderedTeam) {
       if (m.role === 'admin') chiefsList.push(m);
       else barbersList.push(m);
     }
     return { teamBarbers: barbersList, chiefMembers: chiefsList };
-  }, [team]);
+  }, [orderedTeam]);
+
+  const handleMoveMember = useCallback(
+    async (index, direction) => {
+      if (!isChefe || savingOrder) return;
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= orderedTeam.length) return;
+
+      const previousTeam = team;
+      const nextOrdered = [...orderedTeam];
+      const [moved] = nextOrdered.splice(index, 1);
+      nextOrdered.splice(targetIndex, 0, moved);
+
+      const withOrder = nextOrdered.map((member, idx) => ({
+        ...member,
+        display_order: idx + 1,
+      }));
+      setTeam(withOrder);
+      setSavingOrder(true);
+
+      try {
+        const res = await reorderTeamMembers(withOrder.map((m) => m.id));
+        if (res?.warning) {
+          toast.warning(res.warning);
+        } else {
+          toast.success('Ordem de exibição atualizada no painel e no chatbot!');
+        }
+        await load({ silent: true, force: true });
+      } catch (err) {
+        console.error('[EquipePage] Erro ao reordenar profissionais:', err);
+        setTeam(previousTeam);
+        toast.error(err?.message || 'Não foi possível salvar a ordem dos profissionais.');
+      } finally {
+        setSavingOrder(false);
+      }
+    },
+    [isChefe, savingOrder, orderedTeam, team, setTeam, load]
+  );
 
   // Bloqueio explícito para qualquer perfil que não seja Chefe (Matheus)
   if (!isChefe) {
@@ -149,6 +211,81 @@ export default function EquipePage() {
         </div>
       ) : (
         <div className="space-y-5">
+          {/* Controle de Ordem de Exibição (1º, 2º, 3º...) — reflete no Chatbot e no Painel */}
+          {orderedTeam.length > 1 && (
+            <section className="rounded-2xl bg-surface border border-zinc-800/90 p-3.5 sm:p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ArrowUpDown size={14} className="text-accent-light shrink-0" />
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-200 truncate">
+                    Ordem de Exibição no Chatbot
+                  </h2>
+                </div>
+                {savingOrder ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-light shrink-0">
+                    <Loader2 size={12} className="animate-spin" />
+                    Salvando…
+                  </span>
+                ) : (
+                  <span className="text-[10.5px] text-zinc-500 shrink-0">
+                    1º aparece primeiro
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                {orderedTeam.map((member, idx) => (
+                  <div
+                    key={member.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-zinc-950/90 border border-zinc-800/85 px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="h-7 w-7 rounded-lg bg-zinc-900 border border-zinc-700/80 text-xs font-bold text-white flex items-center justify-center shrink-0">
+                        {idx + 1}º
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-white truncate leading-tight">
+                          {member.name}
+                        </p>
+                        <p className="text-[10px] text-zinc-500 truncate">
+                          {member.role === 'admin'
+                            ? 'Chefe'
+                            : member.role === 'manager'
+                            ? 'Gerente'
+                            : 'Barbeiro'}
+                          {member.active === false ? ' · Inativo' : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={savingOrder || idx === 0}
+                        onClick={() => handleMoveMember(idx, -1)}
+                        aria-label={`Subir ${member.name} na ordem`}
+                        title="Subir posição"
+                        className="h-11 w-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
+                      >
+                        <ArrowUp size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingOrder || idx === orderedTeam.length - 1}
+                        onClick={() => handleMoveMember(idx, 1)}
+                        aria-label={`Descer ${member.name} na ordem`}
+                        title="Descer posição"
+                        className="h-11 w-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 disabled:opacity-30 flex items-center justify-center active:scale-95 transition-all touch-manipulation"
+                      >
+                        <ArrowDown size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Seção 1: Barbeiros da Equipe (ex.: William) em destaque no topo */}
           {teamBarbers.length > 0 && (
             <section className="space-y-2.5">

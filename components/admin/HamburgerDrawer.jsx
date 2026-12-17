@@ -40,6 +40,7 @@ export default function HamburgerDrawer({
   const { barber, isChefe, isManager, can, signOut } = useBarber();
   const canViewGlobalFinance = can(PERMISSION_KEYS.VIEW_GLOBAL_FINANCE);
   const canManageServices = isChefe || can(PERMISSION_KEYS.MANAGE_SERVICES);
+  const canViewCancellations = isChefe || can(PERMISSION_KEYS.VIEW_CANCELLATIONS);
   // Exclusivos do Chefe (Matheus): Catálogo de Camisas e Gestão de Equipe/Permissões
   const canAccessStore = Boolean(isChefe);
   const canManageTeam = Boolean(isChefe);
@@ -277,27 +278,29 @@ export default function HamburgerDrawer({
                 </Link>
               )}
 
-              {/* Cancelados */}
-              <Link
-                href="/admin/cancelados"
-                onClick={onClose}
-                className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
-                  pathname === '/admin/cancelados'
-                    ? 'bg-accent/15 text-white font-medium border border-accent/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-lg bg-zinc-800/80 flex items-center justify-center text-rose-400">
-                    <CalendarX2 size={16} />
+              {/* Cancelados (Respeita permissão view_cancellations) */}
+              {canViewCancellations && (
+                <Link
+                  href="/admin/cancelados"
+                  onClick={onClose}
+                  className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
+                    pathname === '/admin/cancelados'
+                      ? 'bg-accent/15 text-white font-medium border border-accent/30'
+                      : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="h-8 w-8 rounded-lg bg-zinc-800/80 flex items-center justify-center text-rose-400">
+                      <CalendarX2 size={16} />
+                    </div>
+                    <div>
+                      <span className="text-xs font-semibold block leading-tight">Cancelados</span>
+                      <span className="text-[10px] text-zinc-500">Horários desmarcados e motivos</span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-xs font-semibold block leading-tight">Cancelados</span>
-                    <span className="text-[10px] text-zinc-500">Horários desmarcados e motivos</span>
-                  </div>
-                </div>
-                <ChevronRight size={14} className="text-zinc-600" />
-              </Link>
+                  <ChevronRight size={14} className="text-zinc-600" />
+                </Link>
+              )}
 
               {/* Minhas Recorrências */}
               <button

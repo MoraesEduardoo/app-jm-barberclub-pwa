@@ -12,6 +12,8 @@ import {
   RefreshCw,
   Coffee,
   Lock,
+  Search,
+  X,
 } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import { PrimaryButton } from './FormField';
@@ -20,7 +22,7 @@ import { addProductsToAppointment } from '@/lib/actions/appointments';
 import { cacheKeys, getCache, setCache } from '@/lib/admin-cache';
 import { isConvenienceProduct, isOwnerBarber } from '@/lib/commission';
 import { useBarber } from '@/lib/barber-context';
-import { isChefe } from '@/lib/auth';
+import { isChefe, PERMISSION_KEYS } from '@/lib/auth';
 import { toast } from '@/lib/toast';
 import { parseAppointmentNotes } from '@/lib/appointment-notes';
 
@@ -66,9 +68,13 @@ export default function AddProductSheet({
   mode = 'produto', // 'produto' | 'conveniencia'
   onAdded,
 }) {
-  const { barber } = useBarber();
+  const { barber, can } = useBarber();
   const isChief = isChefe(barber) || isOwnerBarber(barber);
+  const canUseConvenience = isChief || can(PERMISSION_KEYS.ACCESS_CONVENIENCE);
+  const canSeedConvenience =
+    canUseConvenience && (isChief || can(PERMISSION_KEYS.MANAGE_SERVICES));
   const isConvenienceMode = mode === 'conveniencia';
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [allProducts, setAllProducts] = useState(() => {
     const cached = getCache(PRODUCTS_CACHE_KEY);
@@ -127,20 +133,37 @@ export default function AddProductSheet({
   useEffect(() => {
     if (!open) return;
     setSelectedMap({});
+    setSearchQuery('');
     setError('');
     loadProductsCatalog({ forceSpinner: false });
   }, [open, mode, loadProductsCatalog]);
 
   const products = useMemo(() => {
     if (isConvenienceMode) {
-      if (!isChief) return [];
+      if (!canUseConvenience) return [];
       return allProducts.filter((p) => isConvenienceProduct(p));
     }
     return allProducts.filter((p) => !isConvenienceProduct(p));
-  }, [allProducts, isConvenienceMode, isChief]);
+  }, [allProducts, isConvenienceMode, canUseConvenience]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (!q) return products;
+    return products.filter((p) => {
+      const hay = `${p.name || ''} ${p.description || ''}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return hay.includes(q);
+    });
+  }, [products, searchQuery]);
 
   async function handleSeedConvenience() {
-    if (!isChief || seedingConvenience) return;
+    if (!canSeedConvenience || seedingConvenience) return;
     setSeedingConvenience(true);
     setError('');
     try {
@@ -242,8 +265,8 @@ export default function AddProductSheet({
 
   async function handleConfirm(e) {
     e.preventDefault();
-    if (isConvenienceMode && !isChief) {
-      setError('Restrito ao Barbeiro Chefe.');
+    if (isConvenienceMode && !canUseConvenience) {
+      setError('Sem permissão para registrar itens de Conveniência.');
       return;
     }
     if (selectedItems.length === 0) {
@@ -295,10 +318,12 @@ export default function AddProductSheet({
       onClose={onClose}
       title={isConvenienceMode ? 'Conveniência • Bebidas & Snacks' : 'Adicionar Produtos'}
     >
-      {isConvenienceMode && !isChief ? (
+      {isConvenienceMode && !canUseConvenience ? (
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 flex flex-col items-center justify-center text-center gap-2">
           <Lock size={20} className="text-zinc-500" />
-          <p className="text-xs text-zinc-400">Restrito ao Barbeiro Chefe.</p>
+          <p className="text-xs text-zinc-400">
+            Seu perfil não possui permissão para acessar Conveniência.
+          </p>
         </div>
       ) : (
         <form onSubmit={handleConfirm} className="space-y-3">
@@ -354,6 +379,42 @@ export default function AddProductSheet({
               </div>
             </div>
 
+            {/* Busca rápida de produtos/conveniência com botão limpar */}
+            {products.length > 0 && (
+              <div className="relative">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    isConvenienceMode
+                      ? 'Buscar bebida ou snack…'
+                      : 'Buscar produto…'
+                  }
+                  aria-label={
+                    isConvenienceMode
+                      ? 'Buscar item de conveniência'
+                      : 'Buscar produto'
+                  }
+                  className="w-full h-11 rounded-xl bg-zinc-950 border border-zinc-800 pl-9 pr-10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-accent/50 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Limpar busca"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors touch-manipulation"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            )}
+
             {loading && products.length === 0 ? (
               <div className="space-y-2 py-2">
                 {[...Array(3)].map((_, i) => (
@@ -394,7 +455,7 @@ export default function AddProductSheet({
                     ? 'Catálogo de Conveniência vazio.'
                     : 'Nenhum produto registrado.'}
                 </p>
-                {isConvenienceMode && isChief && (
+                {isConvenienceMode && canSeedConvenience && (
                   <button
                     type="button"
                     disabled={seedingConvenience}
@@ -413,9 +474,23 @@ export default function AddProductSheet({
                   </button>
                 )}
               </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 text-center space-y-2.5">
+                <Search size={18} className="mx-auto text-zinc-500" />
+                <p className="text-xs text-zinc-400">
+                  Nenhum item encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="inline-flex items-center gap-1 min-h-[38px] px-3.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-white active:scale-95 transition-all"
+                >
+                  <X size={13} /> Limpar busca
+                </button>
+              </div>
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-                {products.map((product) => {
+                {filteredProducts.map((product) => {
                   const stock = Number(product.stock_quantity || 0);
                   const outOfStock = stock <= 0;
                   const qtySelected = Number(selectedMap[product.id] || 0);

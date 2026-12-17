@@ -35,7 +35,7 @@ import { isPreScheduledAppointment } from '@/lib/pre-scheduled';
 import { parseAppointmentNotes } from '@/lib/appointment-notes';
 import { removeProductFromAppointment } from '@/lib/actions/appointments';
 import { useBarber } from '@/lib/barber-context';
-import { isChefe } from '@/lib/auth';
+import { isChefe, PERMISSION_KEYS } from '@/lib/auth';
 import { isOwnerBarber } from '@/lib/commission';
 import {
   getAppointmentStartTime,
@@ -114,8 +114,11 @@ export default function AppointmentActionSheet({
   onOpenPreSchedule,
   onProductRemoved,
 }) {
-  const { barber } = useBarber();
-  const isChief = isChefe(barber) || isOwnerBarber(barber);
+  const { barber, can } = useBarber();
+  const canUseConvenience =
+    isChefe(barber) ||
+    isOwnerBarber(barber) ||
+    can(PERMISSION_KEYS.ACCESS_CONVENIENCE);
 
   const [removingKey, setRemovingKey] = useState(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
@@ -255,8 +258,8 @@ export default function AppointmentActionSheet({
 
   async function handleRemoveProduct(item) {
     if (removingKey) return;
-    if (item.isConvenience && !isChief) {
-      toast.warning('Restrito ao Barbeiro Chefe.');
+    if (item.isConvenience && !canUseConvenience) {
+      toast.warning('Sem permissão para remover itens de Conveniência.');
       return;
     }
     setRemovingKey(item.key);
@@ -281,7 +284,7 @@ export default function AppointmentActionSheet({
   }
 
   const visibleRegularProducts = regularProducts;
-  const visibleConvenienceProducts = isChief ? convenienceProducts : [];
+  const visibleConvenienceProducts = canUseConvenience ? convenienceProducts : [];
 
   return (
     <BottomSheet
@@ -506,7 +509,7 @@ export default function AppointmentActionSheet({
                   <span className="text-zinc-200 font-medium truncate">
                     {item.label}
                   </span>
-                  {!isCancelled && isChief && (
+                  {!isCancelled && canUseConvenience && (
                     <button
                       type="button"
                       onClick={() => handleRemoveProduct(item)}
@@ -697,7 +700,7 @@ export default function AppointmentActionSheet({
                 </button>
               )}
 
-              {isChief && onAddConvenience && (
+              {canUseConvenience && onAddConvenience && (
                 <button
                   type="button"
                   disabled={busy}
@@ -705,7 +708,7 @@ export default function AppointmentActionSheet({
                     onClose();
                     onAddConvenience(appointment);
                   }}
-                  title="Conveniência (Exclusivo Chefe)"
+                  title="Adicionar Conveniência (Bebidas & Snacks)"
                   className="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-emerald-950/30 border border-zinc-800 hover:border-emerald-500/40 text-xs font-semibold text-emerald-300 flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50"
                 >
                   <Coffee size={13} className="text-emerald-400 shrink-0" />

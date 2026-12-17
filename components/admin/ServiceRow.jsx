@@ -29,21 +29,21 @@ export default function ServiceRow({ service, onClick, dragControls, isDragging 
       }`}
       style={{ touchAction: 'pan-y' }}
     >
-      {/* Alça de arrastar flutuante (Drag Handle Exclusivo) */}
-      <div
-        onPointerDown={(e) => {
-          if (dragControls) {
+      {/* Alça de arrastar flutuante (Drag Handle Exclusivo — oculta durante busca filtrada) */}
+      {dragControls && (
+        <div
+          onPointerDown={(e) => {
             e.preventDefault();
             dragControls.start(e);
-          }
-        }}
-        className="cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-zinc-500 hover:text-zinc-300 active:text-accent touch-none transition-colors shrink-0 flex items-center justify-center min-h-[44px]"
-        style={{ touchAction: 'none' }}
-        title="Segure e arraste para reordenar"
-        aria-label="Arrastar para reordenar"
-      >
-        <GripVertical size={18} />
-      </div>
+          }}
+          className="cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-zinc-500 hover:text-zinc-300 active:text-accent touch-none transition-colors shrink-0 flex items-center justify-center min-h-[44px]"
+          style={{ touchAction: 'none' }}
+          title="Segure e arraste para reordenar"
+          aria-label="Arrastar para reordenar"
+        >
+          <GripVertical size={18} />
+        </div>
+      )}
 
       {/* Foto Ilustrativa Oficial do Serviço */}
       <button

@@ -13,6 +13,8 @@ import {
   Package,
   Coffee,
   RefreshCw,
+  Search,
+  X,
 } from 'lucide-react';
 import { Reorder, useDragControls } from 'framer-motion';
 import { listServices, reorderServices } from '@/lib/actions/services';
@@ -66,12 +68,22 @@ function ReorderableServiceRow({ service, onEdit }) {
   );
 }
 
+function normalizeSearch(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 export default function ServicosPage() {
   const { barber, can } = useBarber();
   const canManage = can(PERMISSION_KEYS.MANAGE_SERVICES);
   const isChief = isChefe(barber) || isOwnerBarber(barber);
+  const canUseConvenience = isChief || can(PERMISSION_KEYS.ACCESS_CONVENIENCE);
 
   const [activeTab, setActiveTab] = useState('services'); // 'services' | 'products' | 'convenience'
+  const [searchQuery, setSearchQuery] = useState('');
   const [services, setServices] = useState(() => {
     const cached = getCache(SERVICES_KEY);
     return Array.isArray(cached) ? cached : [];
@@ -104,9 +116,35 @@ export default function ServicosPage() {
   );
 
   const convenienceProducts = useMemo(
-    () => (isChief ? products.filter((p) => isConvenienceProduct(p)) : []),
-    [products, isChief]
+    () => (canUseConvenience ? products.filter((p) => isConvenienceProduct(p)) : []),
+    [products, canUseConvenience]
   );
+
+  const normalizedQuery = useMemo(() => normalizeSearch(searchQuery), [searchQuery]);
+  const isSearching = normalizedQuery.length > 0;
+
+  const filteredServices = useMemo(() => {
+    if (!isSearching) return services;
+    return services.filter((s) =>
+      normalizeSearch(`${s.name || ''} ${s.description || ''} ${s.category || ''}`).includes(
+        normalizedQuery
+      )
+    );
+  }, [services, isSearching, normalizedQuery]);
+
+  const filteredRegularProducts = useMemo(() => {
+    if (!isSearching) return regularProducts;
+    return regularProducts.filter((p) =>
+      normalizeSearch(`${p.name || ''} ${p.description || ''}`).includes(normalizedQuery)
+    );
+  }, [regularProducts, isSearching, normalizedQuery]);
+
+  const filteredConvenienceProducts = useMemo(() => {
+    if (!isSearching) return convenienceProducts;
+    return convenienceProducts.filter((p) =>
+      normalizeSearch(`${p.name || ''} ${p.description || ''}`).includes(normalizedQuery)
+    );
+  }, [convenienceProducts, isSearching, normalizedQuery]);
 
   const loadCatalog = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
@@ -196,7 +234,7 @@ export default function ServicosPage() {
   }
 
   async function handleSeedConvenience() {
-    if (!isChief) return;
+    if (!canUseConvenience) return;
     setSeedingConvenience(true);
     try {
       const res = await seedDefaultConvenienceProducts();
@@ -281,8 +319,8 @@ export default function ServicosPage() {
       {/* Seletor Minimalista por Ícones: Serviços / Produtos / Conveniência */}
       <div
         className={`grid ${
-          isChief ? 'grid-cols-3' : 'grid-cols-2'
-        } gap-1.5 bg-zinc-950 border border-zinc-800/90 rounded-xl p-1 mb-4`}
+          canUseConvenience ? 'grid-cols-3' : 'grid-cols-2'
+        } gap-1.5 bg-zinc-950 border border-zinc-800/90 rounded-xl p-1 mb-3`}
       >
         <button
           type="button"
@@ -330,7 +368,7 @@ export default function ServicosPage() {
           </span>
         </button>
 
-        {isChief && (
+        {canUseConvenience && (
           <button
             type="button"
             title="Conveniência"
@@ -352,6 +390,45 @@ export default function ServicosPage() {
             >
               {convenienceProducts.length}
             </span>
+          </button>
+        )}
+      </div>
+
+      {/* Busca rápida instantânea com botão de limpar (mobile e desktop) */}
+      <div className="relative mb-3.5">
+        <Search
+          size={15}
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
+        />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={
+            activeTab === 'services'
+              ? 'Buscar corte ou serviço…'
+              : activeTab === 'convenience'
+              ? 'Buscar bebida ou snack…'
+              : 'Buscar produto…'
+          }
+          aria-label={
+            activeTab === 'services'
+              ? 'Buscar corte ou serviço'
+              : activeTab === 'convenience'
+              ? 'Buscar item de conveniência'
+              : 'Buscar produto'
+          }
+          className="w-full h-11 rounded-xl bg-zinc-950 border border-zinc-800 pl-10 pr-11 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-accent/50 transition-colors"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Limpar busca"
+            title="Limpar busca"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors touch-manipulation"
+          >
+            <X size={15} />
           </button>
         )}
       </div>
@@ -399,7 +476,7 @@ export default function ServicosPage() {
             </div>
           </div>
 
-          {services.length > 1 && (
+          {services.length > 1 && !isSearching && (
             <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 mb-3 px-1">
               <ArrowUpDown size={12} className="text-accent-light shrink-0" />
               <span>
@@ -456,6 +533,33 @@ export default function ServicosPage() {
                 </button>
               </div>
             </div>
+          ) : isSearching && filteredServices.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-6 text-center space-y-3">
+              <Search size={20} className="mx-auto text-zinc-500" />
+              <p className="text-xs text-zinc-400">
+                Nenhum corte ou serviço encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-white active:scale-95 transition-all"
+              >
+                <X size={14} /> Limpar busca
+              </button>
+            </div>
+          ) : isSearching ? (
+            <div className="space-y-3">
+              {filteredServices.map((service) => (
+                <ServiceRow
+                  key={service.id}
+                  service={service}
+                  onClick={() => {
+                    setEditing(service);
+                    setSheetOpen(true);
+                  }}
+                />
+              ))}
+            </div>
           ) : (
             <Reorder.Group
               axis="y"
@@ -477,12 +581,12 @@ export default function ServicosPage() {
             </Reorder.Group>
           )}
         </>
-      ) : activeTab === 'convenience' && isChief ? (
+      ) : activeTab === 'convenience' && canUseConvenience ? (
         <>
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 mb-3 flex items-center justify-between gap-2 text-xs text-emerald-300">
             <span className="inline-flex items-center gap-1.5 font-semibold">
               <Coffee size={13} className="text-emerald-400 shrink-0" />
-              Exclusivo Chefe
+              Conveniência • Bebidas & Snacks
             </span>
             <span className="font-mono text-[10px] text-emerald-400 font-bold">
               100% Caixa • 0% Colab.
@@ -553,9 +657,23 @@ export default function ServicosPage() {
                 </button>
               </div>
             </div>
+          ) : isSearching && filteredConvenienceProducts.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-6 text-center space-y-3">
+              <Search size={20} className="mx-auto text-zinc-500" />
+              <p className="text-xs text-zinc-400">
+                Nenhum item de conveniência encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-white active:scale-95 transition-all"
+              >
+                <X size={14} /> Limpar busca
+              </button>
+            </div>
           ) : (
             <div className="space-y-3">
-              {convenienceProducts.map((product) => (
+              {filteredConvenienceProducts.map((product) => (
                 <button
                   key={product.id}
                   type="button"
@@ -677,9 +795,23 @@ export default function ServicosPage() {
                 <Plus size={14} /> Registrar Primeiro Produto
               </button>
             </div>
+          ) : isSearching && filteredRegularProducts.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-6 text-center space-y-3">
+              <Search size={20} className="mx-auto text-zinc-500" />
+              <p className="text-xs text-zinc-400">
+                Nenhum produto encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-white active:scale-95 transition-all"
+              >
+                <X size={14} /> Limpar busca
+              </button>
+            </div>
           ) : (
             <div className="space-y-3">
-              {regularProducts.map((product) => (
+              {filteredRegularProducts.map((product) => (
                 <button
                   key={product.id}
                   type="button"

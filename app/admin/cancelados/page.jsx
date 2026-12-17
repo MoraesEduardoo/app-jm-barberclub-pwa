@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   CalendarX2,
   Calendar,
@@ -8,27 +9,36 @@ import {
   Scissors,
   Search,
   RotateCcw,
+  Lock,
 } from 'lucide-react';
 import { listCancelledAppointments } from '@/lib/actions/cancellations';
 import { useBarber } from '@/lib/barber-context';
+import { PERMISSION_KEYS } from '@/lib/auth';
 import { cacheKeys, getCache, hasCache, setCache } from '@/lib/admin-cache';
-import { formatPhoneBR } from '@/lib/whatsapp';
+import { formatPhoneBR, formatAppointmentDateTimePtBR } from '@/lib/whatsapp';
 
 function formatBRL(val) {
   return `R$ ${Number(val || 0).toFixed(2).replace('.', ',')}`;
 }
 
 export default function CanceladosPage() {
-  const { scopeBarberId } = useBarber();
+  const { scopeBarberId, can } = useBarber();
+  const canViewCancellations = can(PERMISSION_KEYS.VIEW_CANCELLATIONS);
   const cancelKey = cacheKeys.cancellations(scopeBarberId);
 
   const [cancellations, setCancellations] = useState(
-    () => getCache(cancelKey) || []
+    () => (canViewCancellations ? getCache(cancelKey) || [] : [])
   );
-  const [loading, setLoading] = useState(() => !hasCache(cancelKey));
+  const [loading, setLoading] = useState(() =>
+    canViewCancellations ? !hasCache(cancelKey) : false
+  );
   const [search, setSearch] = useState('');
 
   useEffect(() => {
+    if (!canViewCancellations) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const cached = getCache(cancelKey);
     if (Array.isArray(cached)) {
@@ -54,13 +64,19 @@ export default function CanceladosPage() {
     return () => {
       active = false;
     };
-  }, [scopeBarberId, cancelKey]);
+  }, [canViewCancellations, scopeBarberId, cancelKey]);
 
   function handleRescheduleWhatsApp(item) {
     const digits = (item.client_phone || '').replace(/\D/g, '');
     const phoneToUse = digits.length <= 11 ? `55${digits}` : digits;
-    const msg = `Olá, ${item.client_name}! Tudo bem? É da Barbearia JM Barberclub. Notamos que seu agendamento de ${item.service || 'corte'} do dia ${item.appointment_date} precisou ser cancelado. Gostaria de remarcar para um novo horário nesta semana? Link direto: https://chatbot-jmbarberclub.vercel.app/`;
-    window.open(`https://wa.me/${phoneToUse}?text=${encodeURIComponent(msg)}`, '_blank');
+    const { weekdayStr, dateStr, timeStr } = formatAppointmentDateTimePtBR(
+      item.appointment_date,
+      item.appointment_time
+    );
+    const datePart = weekdayStr && dateStr ? `${weekdayStr}, ${dateStr}` : (dateStr || item.appointment_date || '');
+    const whenText = datePart && timeStr ? `${datePart} às ${timeStr}` : (datePart || 'data marcada');
+    const msg = `Olá, ${item.client_name}! Tudo bem? É da Barbearia JM Barberclub. Notamos que seu agendamento de ${item.service || 'corte'} (${whenText}) precisou ser cancelado. Gostaria de remarcar para um novo horário? Link direto: https://chatbot-jmbarberclub.vercel.app/`;
+    window.open(`https://wa.me/${phoneToUse}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   }
 
   const filtered = cancellations.filter((item) => {
@@ -71,6 +87,29 @@ export default function CanceladosPage() {
     const matchService = item.service?.toLowerCase().includes(q);
     return matchName || matchPhone || matchService;
   });
+
+  if (!canViewCancellations) {
+    return (
+      <div className="px-4 pt-16 pb-28 max-w-md mx-auto text-center space-y-4">
+        <div className="mx-auto h-14 w-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400">
+          <Lock size={24} />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-white text-base font-bold">Acesso restrito a Cancelados</h1>
+          <p className="text-zinc-400 text-xs leading-relaxed">
+            Seu perfil não possui permissão ativa para consultar o histórico de cancelamentos.
+            Solicite ao barbeiro chefe caso precise desse acesso.
+          </p>
+        </div>
+        <Link
+          href="/admin/agenda"
+          className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-light text-white text-xs font-bold transition-colors touch-manipulation"
+        >
+          Voltar para a Agenda
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="px-4 py-4 space-y-4 max-w-2xl mx-auto pb-24">

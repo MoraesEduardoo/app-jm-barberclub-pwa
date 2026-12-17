@@ -10,6 +10,8 @@ import {
   User,
   Phone,
   RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
 import BottomSheet from "./BottomSheet";
 import { PrimaryButton } from "./FormField";
@@ -122,6 +124,7 @@ export default function EditServiceSheet({ open, onClose, appointment, onSaved }
   const [clientPhone, setClientPhone] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const mountedRef = useRef(true);
   const userTouchedServicesRef = useRef(false);
 
@@ -131,6 +134,22 @@ export default function EditServiceSheet({ open, onClose, appointment, onSaved }
       mountedRef.current = false;
     };
   }, []);
+
+  const filteredServices = useMemo(() => {
+    const q = searchQuery
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    if (!q) return services;
+    return services.filter((s) =>
+      `${s.name || ""} ${s.description || ""} ${s.category || ""}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .includes(q)
+    );
+  }, [services, searchQuery]);
 
   const loadServices = useCallback(
     async ({ silent = false, apptSnapshot = null } = {}) => {
@@ -471,6 +490,34 @@ export default function EditServiceSheet({ open, onClose, appointment, onSaved }
           )}
         </div>
 
+        {/* Busca rápida de cortes/serviços com botão limpar */}
+        {services.length > 0 && (
+          <div className="relative">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar corte ou serviço…"
+              aria-label="Buscar corte ou serviço"
+              className="w-full h-11 rounded-xl bg-zinc-950 border border-zinc-800 pl-9 pr-10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-accent/50 transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpar busca"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors touch-manipulation"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Lista de Serviços Ativos (Checkboxes Multi-Select) */}
         {loading ? (
           <div className="py-8 flex flex-col items-center justify-center gap-2 text-zinc-500">
@@ -496,9 +543,23 @@ export default function EditServiceSheet({ open, onClose, appointment, onSaved }
               <RefreshCw size={13} /> Tentar novamente
             </button>
           </div>
+        ) : filteredServices.length === 0 ? (
+          <div className="py-5 text-center bg-surface border border-zinc-800 rounded-xl p-4 space-y-2.5">
+            <Search size={18} className="mx-auto text-zinc-500" />
+            <p className="text-zinc-400 text-xs">
+              Nenhum serviço encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="inline-flex items-center gap-1 min-h-[38px] px-3.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-white active:scale-95 transition-all"
+            >
+              <X size={13} /> Limpar busca
+            </button>
+          </div>
         ) : (
           <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
-            {services.map((service) => {
+            {filteredServices.map((service) => {
               const strId = String(service.id);
               const selectedIdx = selectedServiceIds.findIndex(
                 (id) => String(id) === strId
