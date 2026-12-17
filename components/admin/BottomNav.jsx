@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { CalendarDays, TrendingUp, Users, Clock, Plus } from 'lucide-react';
 import { useBarber } from '@/lib/barber-context';
-import { warmupAdminTabsData } from '@/lib/admin-cache';
 import { PERMISSION_KEYS } from '@/lib/auth';
 
 /**
@@ -45,9 +44,7 @@ export default function BottomNav() {
   const pathname = usePathname();
   const router = useRouter();
   const {
-    barber,
     isChefe,
-    scopeBarberId,
     can,
     activeTab,
     setActiveTab,
@@ -58,7 +55,6 @@ export default function BottomNav() {
     Boolean(isChefe) || can(PERMISSION_KEYS.MANAGE_SCHEDULE_BLOCKS);
   const canManageServices =
     Boolean(isChefe) || can(PERMISSION_KEYS.MANAGE_SERVICES);
-  const canAccessGallery = can(PERMISSION_KEYS.ACCESS_GALLERY);
 
   const { leftTabs, rightTabs } = useMemo(() => {
     const rightCandidates = [];
@@ -84,7 +80,6 @@ export default function BottomNav() {
     if (canAccessClients) routesToPrefetch.push('/admin/clientes');
     if (canManageSchedule) routesToPrefetch.push('/admin/expediente');
     if (canManageServices) routesToPrefetch.push('/admin/servicos');
-    if (canAccessGallery) routesToPrefetch.push('/admin/galeria');
     if (isChefe) {
       routesToPrefetch.push('/admin/camisas', '/admin/equipe');
     }
@@ -102,22 +97,7 @@ export default function BottomNav() {
     canAccessClients,
     canManageSchedule,
     canManageServices,
-    canAccessGallery,
   ]);
-
-  const handleWarmupInteraction = () => {
-    if (!barber?.id) return;
-    warmupAdminTabsData({
-      barberId: barber.id,
-      scopeBarberId,
-      canViewAll:
-        can(PERMISSION_KEYS.VIEW_ALL_SCHEDULES) ||
-        can(PERMISSION_KEYS.MANAGE_TEAM) ||
-        can(PERMISSION_KEYS.MANAGE_SCHEDULE_BLOCKS) ||
-        can(PERMISSION_KEYS.VIEW_GLOBAL_FINANCE),
-      canManageServices: can(PERMISSION_KEYS.MANAGE_SERVICES),
-    });
-  };
 
   const isTabActive = (key, href) => {
     const isRootDefault = !pathname || pathname === '/' || pathname === '/admin';
@@ -138,7 +118,6 @@ export default function BottomNav() {
   };
 
   const handleCenterAction = () => {
-    handleWarmupInteraction();
     const onAgenda =
       !pathname ||
       pathname === '/' ||
@@ -166,8 +145,6 @@ export default function BottomNav() {
           href={href}
           prefetch={true}
           onClick={() => setActiveTab(key)}
-          onPointerEnter={handleWarmupInteraction}
-          onTouchStart={handleWarmupInteraction}
           className="relative flex flex-col items-center justify-center gap-1 py-2 min-h-[52px] rounded-2xl active:scale-95 transition-all duration-200 touch-manipulation group"
         >
           {/* Indicador visual ativo subtil em vermelho/branco */}

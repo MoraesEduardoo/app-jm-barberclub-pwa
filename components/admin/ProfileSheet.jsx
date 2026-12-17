@@ -12,7 +12,7 @@ import {
 import BottomSheet from "./BottomSheet";
 import EditProfileSheet from "./EditProfileSheet";
 import ChangePasswordSheet from "./ChangePasswordSheet";
-import { listTeam } from "@/lib/actions/team";
+import { useBarber } from "@/lib/barber-context";
 
 /**
  * Aberto ao clicar no avatar no cabeçalho. Mostra os dados do barbeiro
@@ -28,25 +28,22 @@ export default function ProfileSheet({
   selectedBarberId,
   onSelectBarber,
 }) {
+  const { team, refreshTeam } = useBarber();
   const [editOpen, setEditOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const [codesOpen, setCodesOpen] = useState(false);
-  const [team, setTeam] = useState([]);
 
   const currentTargetId = selectedBarberId || barber.id;
 
   useEffect(() => {
-    if (open && isChefe) {
-      listTeam()
-        .then(setTeam)
-        .catch(() => {});
+    if (open && isChefe && (!Array.isArray(team) || team.length === 0)) {
+      refreshTeam?.();
     }
-  }, [open, isChefe]);
+  }, [open, isChefe, team, refreshTeam]);
 
   return (
     <>
       <BottomSheet
-        open={open && !editOpen && !codesOpen && !passwordOpen}
+        open={open && !editOpen && !passwordOpen}
         onClose={onClose}
         title="Meu perfil"
       >

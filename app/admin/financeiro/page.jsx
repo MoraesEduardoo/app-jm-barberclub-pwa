@@ -559,18 +559,20 @@ export default function FinanceiroPage() {
       />
 
       {/* Modal de Detalhamento do Faturamento por Categorias (Serviços, Produtos, Conveniência) */}
-      <RevenueBreakdownSheet
-        open={breakdownOpen}
-        onClose={() => setBreakdownOpen(false)}
-        summary={summary}
-        from={initialFrom}
-        to={initialTo}
-        scopeBarberId={effectiveScope}
-        periodLabel={activePeriodLabel}
-        barberLabel={activeBarberLabel}
-      />
+      {breakdownOpen && (
+        <RevenueBreakdownSheet
+          open={breakdownOpen}
+          onClose={() => setBreakdownOpen(false)}
+          summary={summary}
+          from={initialFrom}
+          to={initialTo}
+          scopeBarberId={effectiveScope}
+          periodLabel={activePeriodLabel}
+          barberLabel={activeBarberLabel}
+        />
+      )}
 
-      {canViewGlobalFinance && (
+      {canViewGlobalFinance && settlementOpen && (
         <CommissionSettlementSheet
           open={settlementOpen}
           onClose={() => {

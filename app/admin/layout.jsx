@@ -1,23 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
 import { endSession } from "@/lib/session";
-import { hasPermission, PERMISSION_KEYS } from "@/lib/auth";
+import { PERMISSION_KEYS } from "@/lib/auth";
 import { getCurrentBarber } from "@/lib/actions/session";
 import { BarberProvider, useBarber } from "@/lib/barber-context";
 import { NotificationProvider } from "@/lib/notifications";
 import { cacheKeys, getCache, setCache, invalidateCache } from "@/lib/admin-cache";
 import Header from "@/components/admin/Header";
 import BottomNav from "@/components/admin/BottomNav";
-import ProfileSheet from "@/components/admin/ProfileSheet";
 import ToastStack from "@/components/admin/ToastStack";
 import HamburgerDrawer from "@/components/admin/HamburgerDrawer";
-import ClientCyclesSheet from "@/components/admin/ClientCyclesSheet";
-import CommissionSettlementSheet from "@/components/admin/CommissionSettlementSheet";
-import BarterManagementSheet from "@/components/admin/BarterManagementSheet";
-import AgendaPage from "./agenda/page";
+
+// Modais globais carregados sob demanda (somente quando abertos), evitando peso em todas as rotas
+const ProfileSheet = dynamic(() => import("@/components/admin/ProfileSheet"), { ssr: false });
+const ClientCyclesSheet = dynamic(
+  () => import("@/components/admin/ClientCyclesSheet"),
+  { ssr: false }
+);
+const CommissionSettlementSheet = dynamic(
+  () => import("@/components/admin/CommissionSettlementSheet"),
+  { ssr: false }
+);
+const BarterManagementSheet = dynamic(
+  () => import("@/components/admin/BarterManagementSheet"),
+  { ssr: false }
+);
 
 function resolveTabFromPathname(pathname) {
   if (!pathname || pathname === "/" || pathname === "/admin" || pathname.startsWith("/admin/agenda")) {
@@ -37,7 +48,6 @@ function resolveTabFromPathname(pathname) {
 // Vive DENTRO do BarberProvider para poder usar useBarber().
 function AdminShell({ children, onProfileUpdated }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [recorrenciasOpen, setRecorrenciasOpen] = useState(false);
@@ -57,14 +67,16 @@ function AdminShell({ children, onProfileUpdated }) {
   const isDefaultRoot = !pathname || pathname === "/" || pathname === "/admin";
   const effectivePathname = isDefaultRoot ? "/admin/agenda" : pathname;
 
-  // Garante que a aba ativa inicial seja obrigatoriamente 'agenda' assim que o painel monta
   useEffect(() => {
-    const resolvedTab = resolveTabFromPathname(pathname);
-    setActiveTab(resolvedTab);
-    if (isDefaultRoot) {
-      router.replace("/admin/agenda");
-    }
-  }, [pathname, isDefaultRoot, router, setActiveTab]);
+    setActiveTab(resolveTabFromPathname(pathname));
+  }, [pathname, setActiveTab]);
+
+  // Evento global para abrir Ciclos de Retorno a partir da Agenda sem duplicar o modal
+  useEffect(() => {
+    const handleOpenCycles = () => setRecorrenciasOpen(true);
+    window.addEventListener("jm:open-cycles", handleOpenCycles);
+    return () => window.removeEventListener("jm:open-cycles", handleOpenCycles);
+  }, []);
 
   // Notificações isoladas estritamente pelo barbeiro logado (v2.8.2): cada profissional recebe apenas alertas da sua agenda
   return (
@@ -77,7 +89,7 @@ function AdminShell({ children, onProfileUpdated }) {
         />
         <ToastStack />
         <main className="flex-1 pb-[calc(env(safe-area-inset-bottom,0px)+100px)]">
-          {isDefaultRoot ? <AgendaPage /> : children}
+          {children}
         </main>
         <BottomNav />
       </div>
@@ -90,33 +102,39 @@ function AdminShell({ children, onProfileUpdated }) {
         onOpenBarter={() => setBarterOpen(true)}
       />
 
-      <BarterManagementSheet
-        open={barterOpen}
-        onClose={() => setBarterOpen(false)}
-      />
+      {isChefe && barterOpen && (
+        <BarterManagementSheet
+          open={barterOpen}
+          onClose={() => setBarterOpen(false)}
+        />
+      )}
 
-      <ClientCyclesSheet
-        open={recorrenciasOpen}
-        onClose={() => setRecorrenciasOpen(false)}
-        scopeBarberId={canViewAllSchedules ? selectedBarberId : barber.id}
-      />
+      {recorrenciasOpen && (
+        <ClientCyclesSheet
+          open={recorrenciasOpen}
+          onClose={() => setRecorrenciasOpen(false)}
+          scopeBarberId={canViewAllSchedules ? selectedBarberId : barber.id}
+        />
+      )}
 
-      {canViewGlobalFinance && (
+      {canViewGlobalFinance && settlementOpen && (
         <CommissionSettlementSheet
           open={settlementOpen}
           onClose={() => setSettlementOpen(false)}
         />
       )}
 
-      <ProfileSheet
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        barber={barber}
-        isChefe={isChefe}
-        onProfileUpdated={onProfileUpdated}
-        selectedBarberId={selectedBarberId}
-        onSelectBarber={selectBarber}
-      />
+      {profileOpen && (
+        <ProfileSheet
+          open={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          barber={barber}
+          isChefe={isChefe}
+          onProfileUpdated={onProfileUpdated}
+          selectedBarberId={selectedBarberId}
+          onSelectBarber={selectBarber}
+        />
+      )}
     </NotificationProvider>
   );
 }

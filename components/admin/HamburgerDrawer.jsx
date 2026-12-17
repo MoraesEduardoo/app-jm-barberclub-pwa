@@ -9,24 +9,19 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Users,
   Users2,
   CalendarX2,
   RefreshCw,
-  TrendingUp,
   HelpCircle,
   AlertTriangle,
   LogOut,
   ShieldCheck,
   Scissors,
   ChevronRight,
-  Sparkles,
   Wallet,
   Receipt,
   Handshake,
   Shirt,
-  Images,
-  Clock,
 } from 'lucide-react';
 import { useBarber } from '@/lib/barber-context';
 import { PERMISSION_KEYS } from '@/lib/auth';
@@ -44,10 +39,7 @@ export default function HamburgerDrawer({
   const pathname = usePathname();
   const { barber, isChefe, isManager, can, signOut } = useBarber();
   const canViewGlobalFinance = can(PERMISSION_KEYS.VIEW_GLOBAL_FINANCE);
-  const canAccessClients = can(PERMISSION_KEYS.ACCESS_CLIENTS);
-  const canAccessGallery = can(PERMISSION_KEYS.ACCESS_GALLERY);
   const canManageServices = isChefe || can(PERMISSION_KEYS.MANAGE_SERVICES);
-  const canManageSchedule = isChefe || can(PERMISSION_KEYS.MANAGE_SCHEDULE_BLOCKS);
   // Exclusivos do Chefe (Matheus): Catálogo de Camisas e Gestão de Equipe/Permissões
   const canAccessStore = Boolean(isChefe);
   const canManageTeam = Boolean(isChefe);
@@ -185,35 +177,11 @@ export default function HamburgerDrawer({
               </div>
             </div>
 
-            {/* Navegação Principal */}
+            {/* Navegação Secundária (itens complementares à barra inferior) */}
             <div className="space-y-1">
               <p className="px-2 text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1">
                 Gestão & Ferramentas
               </p>
-
-              {/* Clientes (Respeita permissão access_clients) */}
-              {canAccessClients && (
-                <Link
-                  href="/admin/clientes"
-                  onClick={onClose}
-                  className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
-                    pathname === '/admin/clientes'
-                      ? 'bg-accent/15 text-white font-medium border border-accent/30'
-                      : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-zinc-800/80 flex items-center justify-center text-accent">
-                      <Users size={16} />
-                    </div>
-                    <div>
-                      <span className="text-xs font-semibold block leading-tight">Clientes</span>
-                      <span className="text-[10px] text-zinc-500">Histórico, frequência e WhatsApp</span>
-                    </div>
-                  </div>
-                  <ChevronRight size={14} className="text-zinc-600" />
-                </Link>
-              )}
 
               {/* Serviços & Preços (Respeita permissão manage_services) */}
               {canManageServices && (
@@ -236,62 +204,6 @@ export default function HamburgerDrawer({
                       </span>
                       <span className="text-[10px] text-zinc-500">
                         Catálogo, produtos e conveniência
-                      </span>
-                    </div>
-                  </div>
-                  <ChevronRight size={14} className="text-zinc-600" />
-                </Link>
-              )}
-
-              {/* Expediente & Bloqueios (Respeita permissão manage_schedule_blocks) */}
-              {canManageSchedule && (
-                <Link
-                  href="/admin/expediente"
-                  onClick={onClose}
-                  className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
-                    pathname?.startsWith('/admin/expediente')
-                      ? 'bg-accent/15 text-white font-medium border border-accent/30'
-                      : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-zinc-800/80 flex items-center justify-center text-sky-400">
-                      <Clock size={16} />
-                    </div>
-                    <div>
-                      <span className="text-xs font-semibold block leading-tight">
-                        Expediente & Bloqueios
-                      </span>
-                      <span className="text-[10px] text-zinc-500">
-                        Horários da semana, folgas e feriados
-                      </span>
-                    </div>
-                  </div>
-                  <ChevronRight size={14} className="text-zinc-600" />
-                </Link>
-              )}
-
-              {/* Galeria de Cortes (Respeita permissão access_gallery) */}
-              {canAccessGallery && (
-                <Link
-                  href="/admin/galeria"
-                  onClick={onClose}
-                  className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
-                    pathname?.startsWith('/admin/galeria')
-                      ? 'bg-accent/15 text-white font-medium border border-accent/30'
-                      : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-zinc-800/80 flex items-center justify-center text-violet-400">
-                      <Images size={16} />
-                    </div>
-                    <div>
-                      <span className="text-xs font-semibold block leading-tight">
-                        Galeria de Cortes
-                      </span>
-                      <span className="text-[10px] text-zinc-500">
-                        Fotos de referência e portfólio
                       </span>
                     </div>
                   </div>
@@ -409,39 +321,6 @@ export default function HamburgerDrawer({
                 </div>
                 <ChevronRight size={14} className="text-zinc-600" />
               </button>
-
-              {/* Faturamento */}
-              <Link
-                href="/admin/financeiro"
-                onClick={onClose}
-                className={`flex items-center justify-between p-2.5 rounded-xl transition-all ${
-                  pathname === '/admin/financeiro'
-                    ? 'bg-emerald-500/15 text-white font-medium border border-emerald-500/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                    <TrendingUp size={16} />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold block leading-tight">
-                        {canViewGlobalFinance ? 'Faturamento & Caixa' : 'Meus Ganhos'}
-                      </span>
-                      <span className="text-[9px] bg-emerald-500/15 text-emerald-400 px-1.5 py-0.2 rounded font-bold uppercase">
-                        {canViewGlobalFinance ? 'Global' : 'Pessoal'}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-zinc-500">
-                      {canViewGlobalFinance
-                        ? 'Entradas, comissões e fechamento'
-                        : 'Minhas comissões e cortes realizados'}
-                    </span>
-                  </div>
-                </div>
-                <ChevronRight size={14} className="text-zinc-600" />
-              </Link>
 
               {/* Despesas (Exige view_global_finance) */}
               {canViewGlobalFinance && (

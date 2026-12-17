@@ -67,10 +67,6 @@ const WalkInSheet = dynamic(
   () => import("@/components/admin/WalkInSheet"),
   { ssr: false }
 );
-const ClientCyclesSheet = dynamic(
-  () => import("@/components/admin/ClientCyclesSheet"),
-  { ssr: false }
-);
 const PreScheduleSheet = dynamic(
   () => import("@/components/admin/PreScheduleSheet"),
   { ssr: false }
@@ -316,7 +312,6 @@ export default function AgendaPage() {
   const [filterMode, setFilterMode] = useState("all"); // 'all' | 'confirmado' | 'concluido' | 'pre_scheduled'
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [walkInWindow, setWalkInWindow] = useState(null);
-  const [cyclesOpen, setCyclesOpen] = useState(false);
   const [dragState, setDragState] = useState(null);
   const dragStateRef = useRef(null);
   const requestIdRef = useRef(0);
@@ -1261,7 +1256,11 @@ export default function AgendaPage() {
 
         <button
           type="button"
-          onClick={() => setCyclesOpen(true)}
+          onClick={() => {
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("jm:open-cycles"));
+            }
+          }}
           className="shrink-0 flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl bg-surface border border-zinc-800 text-xs font-semibold text-white active:scale-95 active:bg-elevated transition-all touch-manipulation select-none"
         >
           <Sparkles size={13} className="text-emerald-400" />
@@ -1831,12 +1830,6 @@ export default function AgendaPage() {
         initialDate={date}
         initialTime={walkInWindow?.startTime || null}
         initialWindow={walkInWindow}
-      />
-
-      <ClientCyclesSheet
-        open={cyclesOpen}
-        onClose={() => setCyclesOpen(false)}
-        scopeBarberId={effectiveAgendaScope}
       />
     </div>
   );
