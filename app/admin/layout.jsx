@@ -78,9 +78,9 @@ function AdminShell({ children, onProfileUpdated }) {
     return () => window.removeEventListener("jm:open-cycles", handleOpenCycles);
   }, []);
 
-  // Barbeiro comum vê apenas a própria agenda; Chefe (admin) recebe também alertas da equipe
+  // Isolamento estrito por conta: cada barbeiro (inclusive o Chefe) vê apenas suas próprias notificações
   return (
-    <NotificationProvider barberId={barber.id} isChefe={isChefe}>
+    <NotificationProvider barberId={barber.id}>
       <div className="min-h-screen bg-black flex flex-col">
         <Header
           pathname={effectivePathname}
