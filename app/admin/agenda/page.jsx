@@ -23,6 +23,7 @@ import {
   rescheduleAppointment,
   completeAppointmentFiado,
   completeAppointmentBarter,
+  completeAppointmentOneOffBarter,
   moveAppointmentTime,
 } from "@/lib/actions/appointments";
 import {
@@ -656,6 +657,84 @@ export default function AgendaPage() {
     } catch {
       syncAppointmentsState(previousAppointments);
       toast.error("Sem conexão. Não foi possível concluir a permuta.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleCompleteOneOffBarter(appointment) {
+    const id = appointment?.id;
+    if (!id) return;
+
+    setBusyId(id);
+    setActionError("");
+
+    const previousAppointments = appointments;
+
+    // Atualização otimista apenas deste atendimento (não altera o cadastro do cliente)
+    syncAppointmentsState((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              status: "concluido",
+              payment_status: "permuta",
+              payment_method: "permuta",
+              is_barter: true,
+              barter_category: a.barter_category || "Pontual",
+              barter_notes: a.barter_notes || "Permuta pontual (sem vínculo fixo)",
+              price: 0,
+              total_price: 0,
+            }
+          : a
+      )
+    );
+
+    try {
+      const res = await completeAppointmentOneOffBarter(id);
+      if (res?.error === "AUTH_EXPIRED") {
+        endSession();
+        return;
+      }
+
+      if (!res?.success) {
+        syncAppointmentsState(previousAppointments);
+        const msg = res?.error || "Não foi possível registrar a permuta pontual.";
+        setActionError(msg);
+        toast.error(msg);
+        return;
+      }
+
+      syncAppointmentsState((prev) =>
+        prev.map((a) =>
+          a.id === id
+            ? {
+                ...a,
+                status: "concluido",
+                payment_status: "permuta",
+                payment_method: "permuta",
+                is_barter: true,
+                barter_category: res.barter_category || "Pontual",
+                barter_notes: res.barter_notes || "Permuta pontual (sem vínculo fixo)",
+                price: 0,
+                total_price: 0,
+                duration_minutes: res.duration_minutes ?? a.duration_minutes,
+                end_time: res.end_time
+                  ? `${String(res.end_time).slice(0, 5)}:00`
+                  : a.end_time,
+              }
+            : a
+        )
+      );
+
+      invalidateCache("appointments:");
+      invalidateCache("finance:");
+
+      toast.success("Permuta pontual registrada! Apenas este atendimento foi marcado.");
+      load({ silent: true });
+    } catch {
+      syncAppointmentsState(previousAppointments);
+      toast.error("Sem conexão. Não foi possível registrar a permuta pontual.");
     } finally {
       setBusyId(null);
     }
@@ -1650,6 +1729,7 @@ export default function AgendaPage() {
         onOpenPayment={setPaymentTarget}
         onCompleteFiado={handleCompleteFiado}
         onCompleteBarter={handleCompleteBarter}
+        onCompleteOneOffBarter={handleCompleteOneOffBarter}
         onAddProduct={(appt) => {
           setProductModalMode("produto");
           setProductTarget(appt);

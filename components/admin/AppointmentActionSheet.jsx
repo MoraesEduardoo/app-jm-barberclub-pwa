@@ -107,6 +107,7 @@ export default function AppointmentActionSheet({
   onOpenPayment,
   onCompleteFiado,
   onCompleteBarter,
+  onCompleteOneOffBarter,
   onAddProduct,
   onAddConvenience,
   onEditService,
@@ -115,14 +116,15 @@ export default function AppointmentActionSheet({
   onProductRemoved,
 }) {
   const { barber, can } = useBarber();
+  const isChefeUser = isChefe(barber);
   const canUseConvenience =
-    isChefe(barber) ||
+    isChefeUser ||
     isOwnerBarber(barber) ||
     can(PERMISSION_KEYS.ACCESS_CONVENIENCE);
 
   const [removingKey, setRemovingKey] = useState(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
-  const [confirmingAction, setConfirmingAction] = useState(null); // null | 'fiado' | 'cancel'
+  const [confirmingAction, setConfirmingAction] = useState(null); // null | 'fiado' | 'one_off_barter' | 'cancel'
   const copyTimerRef = useRef(null);
 
   useEffect(() => {
@@ -570,8 +572,12 @@ export default function AppointmentActionSheet({
                 </div>
               )
             ) : !paid && (
-              <div className="flex items-stretch gap-2">
-                {onOpenPayment && (
+              (() => {
+                const showFiadoBtn = Boolean(onCompleteFiado && !isFiado);
+                const showOneOffBarterBtn = Boolean(isChefeUser && onCompleteOneOffBarter);
+                const stackSecondaryRow = showFiadoBtn && showOneOffBarterBtn && Boolean(onOpenPayment);
+
+                const receberButton = onOpenPayment ? (
                   <button
                     type="button"
                     disabled={busy}
@@ -579,22 +585,22 @@ export default function AppointmentActionSheet({
                       onClose();
                       onOpenPayment(appointment);
                     }}
-                    className="flex-1 h-11 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/20 active:scale-[0.99] transition-all touch-manipulation disabled:opacity-50"
+                    className={`${stackSecondaryRow ? 'w-full' : 'flex-1'} h-11 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/20 active:scale-[0.99] transition-all touch-manipulation disabled:opacity-50`}
                   >
                     <Wallet size={15} className="shrink-0" />
                     <span className="truncate">
                       Receber R$ {totalAmount.toFixed(2).replace('.', ',')}
                     </span>
                   </button>
-                )}
+                ) : null;
 
-                {onCompleteFiado && !isFiado && (
+                const fiadoButton = showFiadoBtn ? (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => setConfirmingAction((prev) => (prev === 'fiado' ? null : 'fiado'))}
                     title="Concluir no Fiado"
-                    className={`shrink-0 h-11 px-3.5 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50 ${
+                    className={`${stackSecondaryRow ? 'w-full' : 'shrink-0'} h-11 px-3.5 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50 ${
                       confirmingAction === 'fiado'
                         ? 'bg-amber-500/25 border-amber-400 text-amber-200'
                         : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
@@ -603,9 +609,101 @@ export default function AppointmentActionSheet({
                     <Clock3 size={14} className="text-amber-400 shrink-0" />
                     <span>Fiado</span>
                   </button>
-                )}
-              </div>
+                ) : null;
+
+                const oneOffBarterButton = showOneOffBarterBtn ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      setConfirmingAction((prev) =>
+                        prev === 'one_off_barter' ? null : 'one_off_barter'
+                      )
+                    }
+                    title="Marcar apenas este atendimento como permuta"
+                    className={`${stackSecondaryRow ? 'w-full' : 'shrink-0'} h-11 px-3.5 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50 ${
+                      confirmingAction === 'one_off_barter'
+                        ? 'bg-purple-500/25 border-purple-400 text-purple-200'
+                        : 'bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/40 text-purple-300'
+                    }`}
+                  >
+                    <Handshake size={14} className="text-purple-400 shrink-0" />
+                    <span>Permuta</span>
+                  </button>
+                ) : null;
+
+                if (stackSecondaryRow) {
+                  return (
+                    <div className="space-y-2">
+                      {receberButton}
+                      <div className="grid grid-cols-2 gap-2">
+                        {fiadoButton}
+                        {oneOffBarterButton}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="flex items-stretch gap-2">
+                    {receberButton}
+                    {fiadoButton}
+                    {oneOffBarterButton}
+                  </div>
+                );
+              })()
             )}
+
+            {confirmingAction === 'one_off_barter' &&
+              !paid &&
+              !isBarter &&
+              isChefeUser &&
+              onCompleteOneOffBarter && (
+                <div className="bg-purple-950/35 border border-purple-500/40 rounded-2xl p-3 space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <Handshake size={15} className="text-purple-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="text-white font-semibold text-xs leading-snug">
+                        Marcar <span className="text-purple-300">apenas este atendimento</span> de {firstName} como Permuta (R$ 0,00)?
+                      </p>
+                      <p className="text-[11px] text-zinc-400 leading-snug">
+                        É uma troca de serviço pontual: o cliente não será salvo como permuta fixa e nenhum outro agendamento será alterado.
+                      </p>
+                      {barberName &&
+                        appointment.barber_id &&
+                        barber?.id &&
+                        String(appointment.barber_id) !== String(barber.id) && (
+                          <p className="text-[11px] text-purple-200/90 leading-snug">
+                            Atendimento de <strong>{barberName}</strong>: ficará isento de caixa e sem comissão no financeiro.
+                          </p>
+                        )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmingAction(null)}
+                      className="h-10 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold text-xs transition-all touch-manipulation disabled:opacity-50"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmingAction(null);
+                        onCompleteOneOffBarter(appointment);
+                        onClose();
+                      }}
+                      className="h-10 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 touch-manipulation disabled:opacity-50"
+                    >
+                      <Handshake size={13} />
+                      <span>Confirmar Permuta</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
             {confirmingAction === 'fiado' && !paid && !isBarter && !isFiado && onCompleteFiado && (
               <div className="bg-amber-950/30 border border-amber-500/40 rounded-2xl p-3 space-y-2.5">
