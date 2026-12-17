@@ -9,7 +9,6 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Users,
   Users2,
   CalendarX2,
   RefreshCw,
@@ -40,7 +39,6 @@ export default function HamburgerDrawer({
   const pathname = usePathname();
   const { barber, isChefe, isManager, can, signOut } = useBarber();
   const canViewGlobalFinance = can(PERMISSION_KEYS.VIEW_GLOBAL_FINANCE);
-  const canAccessClients = isChefe || can(PERMISSION_KEYS.ACCESS_CLIENTS);
   const canManageServices = isChefe || can(PERMISSION_KEYS.MANAGE_SERVICES);
   const canViewCancellations = isChefe || can(PERMISSION_KEYS.VIEW_CANCELLATIONS);
   // Exclusivos do Chefe (Matheus): Catálogo de Camisas e Gestão de Equipe/Permissões
@@ -185,34 +183,6 @@ export default function HamburgerDrawer({
               <p className="px-2 text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1">
                 Gestão & Ferramentas
               </p>
-
-              {/* Clientes (Respeita permissão access_clients ou Chefe) */}
-              {canAccessClients && (
-                <Link
-                  href="/admin/clientes"
-                  onClick={onClose}
-                  className={`flex items-center justify-between gap-2 min-h-[48px] p-2.5 rounded-xl transition-all touch-manipulation ${
-                    pathname?.startsWith('/admin/clientes')
-                      ? 'bg-accent/15 text-white font-medium border border-accent/30'
-                      : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="h-8 w-8 rounded-lg bg-zinc-800/80 flex items-center justify-center text-emerald-400 shrink-0">
-                      <Users size={16} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-xs font-semibold block leading-tight truncate">
-                        Clientes
-                      </span>
-                      <span className="text-[10px] text-zinc-500 block truncate">
-                        Lista completa, histórico e filtros
-                      </span>
-                    </div>
-                  </div>
-                  <ChevronRight size={14} className="text-zinc-600 shrink-0" />
-                </Link>
-              )}
 
               {/* Serviços & Preços (Respeita permissão manage_services) */}
               {canManageServices && (
