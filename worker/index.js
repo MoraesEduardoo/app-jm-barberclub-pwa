@@ -63,7 +63,11 @@ self.addEventListener('push', (event) => {
   }
 
   const safeUrl = sanitizeTargetUrl(data.url, '/admin');
-  const title = data.title || 'JM Barberclub';
+  const rawTitle = typeof data.title === 'string' ? data.title.trim() : '';
+  // Remove eventual "from" literal enviado por chamadores externos (ex.: "Novo agendamento! from JM Barberclub")
+  const title = rawTitle
+    ? rawTitle.replace(/\s+\bfrom\s+JM\s+Barberclub\b/gi, ' • JM Barberclub').trim()
+    : 'JM Barberclub';
   const options = {
     body: data.body || '',
     icon: data.icon || '/icons/logo-192.png',
