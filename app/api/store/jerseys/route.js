@@ -3,8 +3,10 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { buildCorsHeaders } from '@/lib/cors';
 import {
   DEFAULT_PIX_DISCOUNT_PERCENT,
+  DEFAULT_STORE_PIX_KEY,
   JERSEY_LINE_KEYS,
   STORE_JERSEYS_TABLE,
+  STORE_SETTINGS_TABLE,
   calculatePixPrice,
   computeTotalStockFromSizeStock,
   jerseyPublicUrl,
@@ -110,7 +112,25 @@ export async function GET(request) {
       };
     });
 
-    return NextResponse.json({ data: items, total: items.length }, { status: 200, headers });
+    // Busca a chave PIX configurada da loja (fallback seguro para 83996646306)
+    let storePixKey = DEFAULT_STORE_PIX_KEY;
+    try {
+      const { data: settingsRow } = await admin
+        .from(STORE_SETTINGS_TABLE)
+        .select('pix_key')
+        .eq('id', 1)
+        .maybeSingle();
+      if (settingsRow?.pix_key && String(settingsRow.pix_key).trim()) {
+        storePixKey = String(settingsRow.pix_key).trim();
+      }
+    } catch {
+      // tabela store_settings ainda não migrada — mantém DEFAULT_STORE_PIX_KEY
+    }
+
+    return NextResponse.json(
+      { data: items, total: items.length, pix_key: storePixKey },
+      { status: 200, headers }
+    );
   } catch (err) {
     console.error('[api/store/jerseys] Erro inesperado:', err);
     return NextResponse.json(

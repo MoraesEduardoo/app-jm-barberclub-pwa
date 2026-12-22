@@ -26,6 +26,7 @@ import {
 import { useBarber } from '@/lib/barber-context';
 import { PERMISSION_KEYS } from '@/lib/auth';
 import { CHATBOT_URL } from '@/lib/site-url';
+import { STORE_PUBLIC_URL } from '@/lib/constants/jerseys';
 import { toast } from '@/lib/toast';
 import HelpConfigModal from './HelpConfigModal';
 
@@ -45,6 +46,7 @@ export default function HamburgerDrawer({
   const canAccessStore = Boolean(isChefe);
   const canManageTeam = Boolean(isChefe);
   const [copied, setCopied] = useState(false);
+  const [copiedStore, setCopiedStore] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
   if (!open) return null;
@@ -57,6 +59,17 @@ export default function HamburgerDrawer({
       setTimeout(() => setCopied(false), 2500);
     } catch {
       toast.error('Não foi possível copiar o link.');
+    }
+  }
+
+  async function handleCopyStoreLink() {
+    try {
+      await navigator.clipboard.writeText(STORE_PUBLIC_URL);
+      setCopiedStore(true);
+      toast.success('Link da loja de camisas copiado!');
+      setTimeout(() => setCopiedStore(false), 2500);
+    } catch {
+      toast.error('Não foi possível copiar o link da loja.');
     }
   }
 
@@ -177,6 +190,46 @@ export default function HamburgerDrawer({
                 </a>
               </div>
             </div>
+
+            {/* Bloco: Meu Link (Camisas — Loja Oficial, exclusivo Chefe) */}
+            {canAccessStore && (
+              <div className="bg-elevated/70 border border-zinc-800/90 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
+                    <Shirt size={15} className="text-amber-300 shrink-0" />
+                    <span className="truncate">Meu Link (Camisas)</span>
+                  </div>
+                  <span className="text-[10px] bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded-full font-medium shrink-0">
+                    Loja
+                  </span>
+                </div>
+
+                <div className="bg-black/80 rounded-xl px-2.5 py-1.5 border border-zinc-800 text-[11px] font-mono text-zinc-400 truncate">
+                  {STORE_PUBLIC_URL}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyStoreLink}
+                    className="flex items-center justify-center gap-1.5 bg-amber-400 text-black font-semibold text-xs py-2 px-3 rounded-xl hover:bg-amber-300 active:scale-95 transition-all touch-manipulation"
+                  >
+                    {copiedStore ? <Check size={13} /> : <Copy size={13} />}
+                    <span>{copiedStore ? 'Copiado!' : 'Copiar'}</span>
+                  </button>
+
+                  <a
+                    href={STORE_PUBLIC_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium text-xs py-2 px-3 rounded-xl border border-zinc-700 active:scale-95 transition-all touch-manipulation"
+                  >
+                    <ExternalLink size={13} />
+                    <span>Abrir</span>
+                  </a>
+                </div>
+              </div>
+            )}
 
             {/* Navegação Secundária (itens complementares à barra inferior) */}
             <div className="space-y-1">

@@ -11,7 +11,9 @@ import {
   Shirt,
   Sparkles,
   Trash2,
+  TrendingUp,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import BottomSheet from './BottomSheet';
@@ -23,12 +25,15 @@ import {
   updateStoreJersey,
   uploadStoreJerseyPhoto,
 } from '@/lib/actions/jerseys';
+import { isChefe } from '@/lib/auth';
 import {
+  DEFAULT_BASIC_COST_PRICE,
   DEFAULT_PIX_DISCOUNT_PERCENT,
   JERSEY_LEAGUE_SUGGESTIONS,
   JERSEY_LINES,
   JERSEY_LINE_KEYS,
   JERSEY_SIZES,
+  calculateJerseyProfit,
   calculatePixPrice,
   computeTotalStockFromSizeStock,
   formatBRL,
@@ -83,6 +88,8 @@ export default function JerseyFormSheet({
   onClose,
   jersey = null,
   duplicateFrom = null,
+  team = [],
+  chiefName = 'Matheus',
   onSaved,
 }) {
   const isEditing = Boolean(jersey?.id);
@@ -94,9 +101,11 @@ export default function JerseyFormSheet({
   const [league, setLeague] = useState('');
   const [line, setLine] = useState(JERSEY_LINE_KEYS.PREMIUM);
   const [priceInput, setPriceInput] = useState('');
+  const [costInput, setCostInput] = useState('');
   const [pixDiscountInput, setPixDiscountInput] = useState(
     String(DEFAULT_PIX_DISCOUNT_PERCENT)
   );
+  const [profitBeneficiaryId, setProfitBeneficiaryId] = useState('');
   const [description, setDescription] = useState('');
   const [sizes, setSizes] = useState(['P', 'M', 'G', 'GG']);
   const [sizeStockInputs, setSizeStockInputs] = useState({});
@@ -130,17 +139,25 @@ export default function JerseyFormSheet({
         source.all_sizes || source.sizes,
         source.size_stock
       );
+      const initialLine =
+        source.line === JERSEY_LINE_KEYS.BASIC
+          ? JERSEY_LINE_KEYS.BASIC
+          : JERSEY_LINE_KEYS.PREMIUM;
 
       setName(initialName);
       setClub(source.club || '');
       setLeague(source.league || '');
-      setLine(
-        source.line === JERSEY_LINE_KEYS.BASIC
-          ? JERSEY_LINE_KEYS.BASIC
-          : JERSEY_LINE_KEYS.PREMIUM
-      );
+      setLine(initialLine);
       setPriceInput(formatPriceForInput(source.price));
+      setCostInput(
+        source.cost_price !== null && source.cost_price !== undefined
+          ? formatPriceForInput(source.cost_price)
+          : initialLine === JERSEY_LINE_KEYS.BASIC
+            ? formatPriceForInput(DEFAULT_BASIC_COST_PRICE)
+            : ''
+      );
       setPixDiscountInput(formatDiscountForInput(source.pix_discount_percent));
+      setProfitBeneficiaryId(source.profit_beneficiary_barber_id || '');
       setDescription(source.description || '');
       setSizes(mergedSizes.length > 0 ? mergedSizes : ['P', 'M', 'G', 'GG']);
       setSizeStockInputs(initialSizeStock);
@@ -158,7 +175,9 @@ export default function JerseyFormSheet({
       setLeague('');
       setLine(JERSEY_LINE_KEYS.PREMIUM);
       setPriceInput('');
+      setCostInput('');
       setPixDiscountInput(String(DEFAULT_PIX_DISCOUNT_PERCENT));
+      setProfitBeneficiaryId('');
       setDescription('');
       setSizes(['P', 'M', 'G', 'GG']);
       setSizeStockInputs({});
@@ -180,6 +199,11 @@ export default function JerseyFormSheet({
   }, [previewUrl]);
 
   const parsedPrice = useMemo(() => parseDecimalValue(priceInput), [priceInput]);
+  const parsedCost = useMemo(() => {
+    if (!costInput.trim()) return null;
+    const val = parseDecimalValue(costInput);
+    return Number.isFinite(val) && val >= 0 ? val : NaN;
+  }, [costInput]);
   const parsedPixDiscount = useMemo(() => {
     if (pixDiscountInput.trim() === '') return DEFAULT_PIX_DISCOUNT_PERCENT;
     const val = parseDecimalValue(pixDiscountInput);
@@ -194,6 +218,22 @@ export default function JerseyFormSheet({
         : 0,
     [parsedPrice, parsedPixDiscount]
   );
+
+  const profitPreview = useMemo(() => {
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) return null;
+    if (parsedCost === null || Number.isNaN(parsedCost)) return null;
+    return calculateJerseyProfit(parsedPrice, parsedCost, parsedPixDiscount);
+  }, [parsedPrice, parsedCost, parsedPixDiscount]);
+
+  const beneficiaryOptions = useMemo(() => {
+    const list = Array.isArray(team) ? team : [];
+    return list.filter(
+      (member) =>
+        member?.id &&
+        ((member.active !== false && !isChefe(member)) ||
+          String(member.id) === String(profitBeneficiaryId))
+    );
+  }, [team, profitBeneficiaryId]);
 
   const normalizedSizeStockPreview = useMemo(
     () => normalizeSizeStock(sizeStockInputs, sizes),
@@ -297,6 +337,16 @@ export default function JerseyFormSheet({
       return;
     }
 
+    let numericCost = null;
+    if (costInput.trim() !== '') {
+      const parsedC = parseDecimalValue(costInput);
+      if (!Number.isFinite(parsedC) || parsedC < 0) {
+        setError('Informe um valor de compra (custo) válido em reais (ex.: 25,00).');
+        return;
+      }
+      numericCost = Number(parsedC.toFixed(2));
+    }
+
     const numericPixDiscount =
       pixDiscountInput.trim() === ''
         ? DEFAULT_PIX_DISCOUNT_PERCENT
@@ -334,6 +384,8 @@ export default function JerseyFormSheet({
         league: league.trim(),
         line,
         price: Number(numericPrice.toFixed(2)),
+        cost_price: numericCost,
+        profit_beneficiary_barber_id: profitBeneficiaryId || null,
         pix_discount_percent: Number(numericPixDiscount.toFixed(2)),
         description: description.trim(),
         sizes,
@@ -349,6 +401,12 @@ export default function JerseyFormSheet({
       if (res?.error || !res?.item) {
         setError(res?.error || 'Não foi possível salvar a camisa.');
         return;
+      }
+
+      if (Array.isArray(res.migrationPending) && res.migrationPending.length > 0) {
+        toast.warning(
+          'Camisa salva, mas rode a migration 38 no Supabase para persistir custo e beneficiário.'
+        );
       }
 
       let savedItem = res.item;
@@ -564,6 +622,13 @@ export default function JerseyFormSheet({
                     if (!priceInput.trim()) {
                       setPriceInput(opt.suggestedPrice);
                     }
+                    if (
+                      opt.key === JERSEY_LINE_KEYS.BASIC &&
+                      !costInput.trim() &&
+                      opt.defaultCostPrice
+                    ) {
+                      setCostInput(opt.defaultCostPrice);
+                    }
                   }}
                   className={`min-h-[62px] p-3 rounded-xl border text-left transition-all active:scale-[0.98] touch-manipulation ${
                     selected
@@ -596,10 +661,10 @@ export default function JerseyFormSheet({
           </div>
         </FormField>
 
-        {/* 5. Preço (R$) + Desconto PIX (%) configurável + Preview em tempo real */}
+        {/* 5. Preço de venda, Valor de compra (custo) + Desconto PIX + Margem/Lucro em tempo real */}
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2.5">
-            <FormField label="Preço (R$) *">
+            <FormField label="Valor de venda (R$) *">
               <TextInput
                 type="text"
                 inputMode="decimal"
@@ -610,38 +675,117 @@ export default function JerseyFormSheet({
               />
             </FormField>
 
-            <FormField label="Desconto PIX (%)">
-              <div className="relative">
-                <TextInput
-                  type="text"
-                  inputMode="decimal"
-                  value={pixDiscountInput}
-                  onChange={(e) => setPixDiscountInput(e.target.value)}
-                  placeholder="5"
-                  className="pr-8"
-                />
-                <Percent
-                  size={13}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
-                />
-              </div>
+            <FormField
+              label="Valor de compra (R$)"
+              hint={line === JERSEY_LINE_KEYS.BASIC ? 'Padrão R$ 25,00 (editável)' : 'Custo unitário'}
+            >
+              <TextInput
+                type="text"
+                inputMode="decimal"
+                value={costInput}
+                onChange={(e) => setCostInput(e.target.value)}
+                placeholder={line === JERSEY_LINE_KEYS.BASIC ? '25,00' : 'Ex.: 120,00'}
+              />
             </FormField>
           </div>
 
-          <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 px-3.5 py-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300 min-w-0">
-              <Sparkles size={13} className="shrink-0" />
-              <span className="truncate">
-                {parsedPixDiscount > 0
-                  ? `${String(parsedPixDiscount).replace('.', ',')}% OFF no PIX`
-                  : 'Sem desconto PIX (0%)'}
-              </span>
+          <FormField label="Desconto PIX (%)">
+            <div className="relative">
+              <TextInput
+                type="text"
+                inputMode="decimal"
+                value={pixDiscountInput}
+                onChange={(e) => setPixDiscountInput(e.target.value)}
+                placeholder="5"
+                className="pr-8"
+              />
+              <Percent
+                size={13}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
+              />
             </div>
-            <p className="text-base font-extrabold text-emerald-200 tabular-nums shrink-0">
-              {pixPrice > 0 ? formatBRL(pixPrice) : 'R$ 0,00'}
-            </p>
+          </FormField>
+
+          <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 px-3.5 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300 min-w-0">
+                <Sparkles size={13} className="shrink-0" />
+                <span className="truncate">
+                  {parsedPixDiscount > 0
+                    ? `${String(parsedPixDiscount).replace('.', ',')}% OFF no PIX`
+                    : 'Sem desconto PIX (0%)'}
+                </span>
+              </div>
+              <p className="text-base font-extrabold text-emerald-200 tabular-nums shrink-0">
+                {pixPrice > 0 ? formatBRL(pixPrice) : 'R$ 0,00'}
+              </p>
+            </div>
+
+            {profitPreview?.hasCost && (
+              <div className="pt-2 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+                <span className="inline-flex items-center gap-1 font-semibold text-zinc-300">
+                  <TrendingUp size={12} className="text-emerald-400 shrink-0" />
+                  Lucro bruto:
+                  <b
+                    className={`tabular-nums ${
+                      profitPreview.grossProfit > 0
+                        ? 'text-emerald-300'
+                        : 'text-rose-300'
+                    }`}
+                  >
+                    {formatBRL(profitPreview.grossProfit)}
+                  </b>
+                  {profitPreview.marginPercent !== null && (
+                    <span className="text-zinc-400 tabular-nums">
+                      ({String(profitPreview.marginPercent).replace('.', ',')}%)
+                    </span>
+                  )}
+                </span>
+
+                {parsedPixDiscount > 0 && (
+                  <span className="text-zinc-300 tabular-nums">
+                    No PIX:{' '}
+                    <b
+                      className={
+                        profitPreview.pixProfit > 0 ? 'text-emerald-200' : 'text-rose-300'
+                      }
+                    >
+                      {formatBRL(profitPreview.pixProfit)}
+                    </b>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
+
+        {/* 5b. Responsável / Beneficiário do lucro (opcional — 100% isolado de comissões de serviços) */}
+        <FormField
+          label="Responsável / Beneficiário do lucro (opcional)"
+          hint="Por padrão o lucro pertence exclusivamente ao Chefe. 100% isolado das comissões de cortes e serviços."
+        >
+          <div className="relative">
+            <UserCheck
+              size={15}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-amber-300 pointer-events-none"
+            />
+            <select
+              value={profitBeneficiaryId}
+              onChange={(e) => setProfitBeneficiaryId(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl bg-zinc-950 border border-zinc-800 pl-9 pr-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-accent/70"
+            >
+              <option value="">
+                Chefe ({chiefName}) — padrão exclusivo
+              </option>
+              {beneficiaryOptions.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.name}
+                  {member.active === false ? ' (inativo)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        </FormField>
 
         {/* 6. Tamanhos disponíveis + Estoque por tamanho (opcional) / Esgotado */}
         <div className="space-y-3">

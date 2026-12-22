@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   GripVertical,
+  KeyRound,
   Loader2,
   Lock,
   Pencil,
@@ -24,18 +25,24 @@ import {
   Shirt,
   Sparkles,
   Trash2,
+  TrendingUp,
+  UserCheck,
 } from 'lucide-react';
 import { Reorder, useDragControls } from 'framer-motion';
 import {
   deleteStoreJersey,
+  getStorePixSettings,
   listStoreJerseys,
   reorderStoreJerseys,
   toggleStoreJerseyActive,
+  updateStorePixKey,
 } from '@/lib/actions/jerseys';
 import {
   DEFAULT_PIX_DISCOUNT_PERCENT,
+  DEFAULT_STORE_PIX_KEY,
   JERSEY_LINE_KEYS,
   STORE_PUBLIC_URL,
+  calculateJerseyProfit,
   calculatePixPrice,
   formatBRL,
   getJerseyLineMeta,
@@ -62,6 +69,8 @@ function JerseyCardContent({
   total,
   canReorder,
   dragControls,
+  barberNameById,
+  chiefName,
   busyId,
   confirmDeleteId,
   onEdit,
@@ -79,6 +88,14 @@ function JerseyCardContent({
   );
   const pixPrice =
     jersey.pix_price ?? calculatePixPrice(jersey.price, pixDiscountPercent);
+  const profitInfo = calculateJerseyProfit(
+    jersey.price,
+    jersey.cost_price,
+    pixDiscountPercent
+  );
+  const beneficiaryName = jersey.profit_beneficiary_barber_id
+    ? barberNameById?.[jersey.profit_beneficiary_barber_id] || 'Barbeiro'
+    : null;
   const sizeStock = normalizeSizeStock(jersey.size_stock);
   const displaySizes = mergeAllConfiguredSizes(jersey.all_sizes || jersey.sizes, sizeStock);
   const isBusy = busyId === jersey.id;
@@ -178,6 +195,46 @@ function JerseyCardContent({
                 PIX {String(pixDiscountPercent).replace('.', ',')}% OFF: {formatBRL(pixPrice)}
               </span>
             )}
+          </div>
+
+          {/* Custo de compra, margem/lucro bruto e beneficiário isolado */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-[11px]">
+            {profitInfo.hasCost && (
+              <>
+                <span className="text-zinc-400 tabular-nums">
+                  Compra: <b className="text-zinc-200">{formatBRL(profitInfo.costPrice)}</b>
+                </span>
+                <span className="inline-flex items-center gap-1 tabular-nums text-zinc-400">
+                  <TrendingUp size={11} className="text-emerald-400 shrink-0" />
+                  Lucro:{' '}
+                  <b
+                    className={
+                      profitInfo.grossProfit > 0 ? 'text-emerald-300' : 'text-rose-300'
+                    }
+                  >
+                    {formatBRL(profitInfo.grossProfit)}
+                  </b>
+                  {pixDiscountPercent > 0 && (
+                    <span className="text-zinc-500">
+                      (PIX {formatBRL(profitInfo.pixProfit)})
+                    </span>
+                  )}
+                </span>
+              </>
+            )}
+
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                beneficiaryName
+                  ? 'bg-indigo-500/15 border-indigo-400/40 text-indigo-200'
+                  : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+              }`}
+            >
+              <UserCheck size={10} className="shrink-0" />
+              {beneficiaryName
+                ? `Lucro: ${beneficiaryName}`
+                : `Lucro: Chefe (${chiefName})`}
+            </span>
           </div>
 
           {/* Tamanhos ativos e eventuais esgotados */}
@@ -343,10 +400,24 @@ function ReorderableJerseyItem(props) {
 }
 
 export default function CamisasPage() {
-  const { barber } = useBarber();
+  const { barber, team, refreshTeam } = useBarber();
   // Acesso estritamente restrito ao Chefe / Admin (`isChefe`).
   // Barbeiros comuns e secundários (como o William) não enxergam nem acessam este módulo.
   const canAccessStore = isChefe(barber);
+  const chiefName = useMemo(() => {
+    const first = String(barber?.name || 'Matheus').trim().split(/\s+/)[0];
+    return first || 'Matheus';
+  }, [barber?.name]);
+
+  const barberNameById = useMemo(() => {
+    const map = {};
+    for (const member of Array.isArray(team) ? team : []) {
+      if (member?.id && member?.name) {
+        map[member.id] = member.name;
+      }
+    }
+    return map;
+  }, [team]);
 
   const [jerseys, setJerseys] = useState(() => {
     if (!canAccessStore) return [];
@@ -360,6 +431,13 @@ export default function CamisasPage() {
   });
   const [errorMsg, setErrorMsg] = useState('');
   const [tableMissing, setTableMissing] = useState(false);
+
+  // Chave PIX da loja (padrão 83996646306, editável pelo Chefe)
+  const [storePixKey, setStorePixKey] = useState(DEFAULT_STORE_PIX_KEY);
+  const [editingPix, setEditingPix] = useState(false);
+  const [pixDraft, setPixDraft] = useState(DEFAULT_STORE_PIX_KEY);
+  const [savingPix, setSavingPix] = useState(false);
+  const [copiedPix, setCopiedPix] = useState(false);
 
   const [lineFilter, setLineFilter] = useState('all'); // 'all' | 'premium' | 'basic'
   const [searchQuery, setSearchQuery] = useState('');
@@ -379,7 +457,16 @@ export default function CamisasPage() {
       setErrorMsg('');
       setTableMissing(false);
       try {
-        const res = await listStoreJerseys();
+        const [res, pixRes] = await Promise.all([
+          listStoreJerseys(),
+          getStorePixSettings(),
+        ]);
+
+        if (pixRes?.pixKey) {
+          setStorePixKey(pixRes.pixKey);
+          setPixDraft(pixRes.pixKey);
+        }
+
         if (res?.tableMissing) {
           setTableMissing(true);
           setErrorMsg(res.error || 'Tabela store_jerseys pendente no Supabase.');
@@ -410,6 +497,48 @@ export default function CamisasPage() {
       if (orderTimerRef.current) clearTimeout(orderTimerRef.current);
     };
   }, [canAccessStore, loadJerseys]);
+
+  useEffect(() => {
+    if (!canAccessStore) return;
+    if (!Array.isArray(team) || team.length === 0) {
+      refreshTeam?.();
+    }
+  }, [canAccessStore, refreshTeam, team]);
+
+  async function handleCopyStorePixKey() {
+    try {
+      await navigator.clipboard.writeText(storePixKey);
+      setCopiedPix(true);
+      toast.success('Chave PIX da loja copiada!');
+      setTimeout(() => setCopiedPix(false), 2200);
+    } catch {
+      toast.error('Não foi possível copiar a chave PIX.');
+    }
+  }
+
+  async function handleSaveStorePixKey(e) {
+    e.preventDefault();
+    const cleaned = pixDraft.trim();
+    if (!cleaned) {
+      toast.error('Informe uma chave PIX válida.');
+      return;
+    }
+    setSavingPix(true);
+    try {
+      const res = await updateStorePixKey(cleaned);
+      if (res?.error) {
+        toast.error(res.error);
+        return;
+      }
+      const nextKey = res?.pixKey || cleaned;
+      setStorePixKey(nextKey);
+      setPixDraft(nextKey);
+      setEditingPix(false);
+      toast.success('Chave PIX da loja atualizada!');
+    } finally {
+      setSavingPix(false);
+    }
+  }
 
   const stats = useMemo(() => {
     let active = 0;
@@ -624,8 +753,88 @@ export default function CamisasPage() {
         <div className="flex items-center gap-2 rounded-xl bg-zinc-950 border border-zinc-800/80 px-3 py-2 text-[11px] text-zinc-400 leading-snug">
           <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
           <span>
-            Módulo 100% independente — camisas não entram em comissões, repasses ou caixa dos barbeiros.
+            Módulo 100% independente — lucro exclusivo do Chefe por padrão (ou atribuído por camisa), sem misturar com comissões de serviços.
           </span>
+        </div>
+
+        {/* Chave PIX da Loja (padrão 83996646306 — editável pelo Chefe) */}
+        <div className="rounded-xl bg-zinc-950 border border-zinc-800/90 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="h-8 w-8 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center shrink-0">
+                <KeyRound size={14} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-zinc-300 leading-tight">
+                  Chave PIX da Loja
+                </p>
+                {!editingPix && (
+                  <p className="text-xs font-mono font-bold text-white truncate">
+                    {storePixKey}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {!editingPix && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyStorePixKey}
+                  aria-label="Copiar chave PIX da loja"
+                  className="min-h-[38px] px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95 transition-all touch-manipulation"
+                >
+                  {copiedPix ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                  <span>{copiedPix ? 'Copiada' : 'Copiar'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPixDraft(storePixKey);
+                    setEditingPix(true);
+                  }}
+                  className="min-h-[38px] px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95 transition-all touch-manipulation"
+                >
+                  <Pencil size={12} />
+                  <span>Editar</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {editingPix && (
+            <form onSubmit={handleSaveStorePixKey} className="space-y-2 pt-1">
+              <input
+                type="text"
+                value={pixDraft}
+                onChange={(e) => setPixDraft(e.target.value)}
+                placeholder="Ex.: 83996646306"
+                maxLength={140}
+                className="w-full min-h-[42px] rounded-xl bg-zinc-900 border border-zinc-700 px-3 text-sm font-mono text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500/70"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={savingPix}
+                  onClick={() => {
+                    setEditingPix(false);
+                    setPixDraft(storePixKey);
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-semibold touch-manipulation"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPix}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all touch-manipulation disabled:opacity-50"
+                >
+                  {savingPix && <Loader2 size={12} className="animate-spin" />}
+                  <span>Salvar PIX</span>
+                </button>
+              </div>
+            </form>
+          )}
         </div>
 
         {/* Resumo numérico */}
@@ -778,6 +987,8 @@ export default function CamisasPage() {
               index={idx}
               total={jerseys.length}
               canReorder={true}
+              barberNameById={barberNameById}
+              chiefName={chiefName}
               busyId={busyId}
               confirmDeleteId={confirmDeleteId}
               onEdit={handleOpenEdit}
@@ -799,6 +1010,8 @@ export default function CamisasPage() {
               index={idx}
               total={filteredJerseys.length}
               canReorder={false}
+              barberNameById={barberNameById}
+              chiefName={chiefName}
               busyId={busyId}
               confirmDeleteId={confirmDeleteId}
               onEdit={handleOpenEdit}
@@ -823,6 +1036,8 @@ export default function CamisasPage() {
         }}
         jersey={editingJersey}
         duplicateFrom={duplicatingJersey}
+        team={team}
+        chiefName={chiefName}
         onSaved={handleSaved}
       />
     </div>
